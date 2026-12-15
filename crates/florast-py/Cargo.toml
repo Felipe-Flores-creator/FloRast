@@ -1,0 +1,23 @@
+[package]
+name = "florast-py"
+description = "FloRast: bindings de Python (PyO3, abi3) con el GIL liberado y trabajos no bloqueantes"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "_florast"
+crate-type = ["cdylib"]
+
+[dependencies]
+florast-core.workspace = true
+florast-io.workspace = true
+florast-stac.workspace = true
+florast-vector.workspace = true
+pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
+
+[lints]
+workspace = true

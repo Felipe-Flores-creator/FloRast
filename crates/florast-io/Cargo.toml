@@ -1,0 +1,37 @@
+[package]
+name = "florast-io"
+description = "FloRast: lectura y escritura de COG (y Zarr en fases siguientes)"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["tls-graviola"]
+# Proveedor criptográfico de TLS en Rust puro (sin compilador de C).
+# Requiere en x86_64: aes, ssse3, avx, avx2, adx, bmi2, pclmulqdq (se verifica al iniciar).
+tls-graviola = ["dep:rustls-graviola"]
+
+[dependencies]
+florast-core.workspace = true
+async-tiff.workspace = true
+object_store.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+rustls-graviola = { workspace = true, optional = true }
+bytes.workspace = true
+flate2.workspace = true
+weezl.workspace = true
+ruzstd.workspace = true
+ndarray.workspace = true
+futures.workspace = true
+async-trait.workspace = true
+url.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+sysinfo.workspace = true
+
+[lints]
+workspace = true

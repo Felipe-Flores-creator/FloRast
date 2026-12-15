@@ -1,0 +1,92 @@
+diff -ru -x Cargo.lock -x .cargo_vcs_info.json -x target "C:/Users/Felipe Flores/AppData/Local/Temp/claude/s/516434067759/scratchpad/src/async-tiff-0.4.0/Cargo.toml" vendor/async-tiff/Cargo.toml
+--- "C:/Users/Felipe Flores/AppData/Local/Temp/claude/s/516434067759/scratchpad/src/async-tiff-0.4.0/Cargo.toml"	2006-07-23 21:21:28.000000000 -0400
++++ vendor/async-tiff/Cargo.toml	2026-12-12 20:20:29.507729000 -0300
+@@ -33,6 +33,7 @@
+ default = [
+     "object_store",
+     "reqwest",
++    "zstd",
+ ]
+ jpeg2k = ["dep:jpeg2k"]
+ lerc = ["dep:lerc"]
+@@ -42,6 +43,7 @@
+ reqwest = ["dep:reqwest"]
+ tokio = ["tokio/io-util"]
+ webp = ["dep:webp"]
++zstd = ["dep:zstd"]
+ 
+ [lib]
+ name = "async_tiff"
+@@ -122,6 +124,7 @@
+ 
+ [dependencies.zstd]
+ version = "0.14"
++optional = true
+ 
+ [dev-dependencies.criterion]
+ version = "4.1.0"
+diff -ru -x Cargo.lock -x .cargo_vcs_info.json -x target "C:/Users/Felipe Flores/AppData/Local/Temp/claude/s/516434067759/scratchpad/src/async-tiff-0.4.0/src/decoder.rs" vendor/async-tiff/src/decoder.rs
+--- "C:/Users/Felipe Flores/AppData/Local/Temp/claude/s/516434067759/scratchpad/src/async-tiff-0.4.0/src/decoder.rs"	2006-07-23 21:21:28.000000000 -0400
++++ vendor/async-tiff/src/decoder.rs	2026-12-12 20:20:31.386459300 -0300
+@@ -62,6 +62,7 @@
+         registry.insert(Compression::JPEG2k, Box::new(JPEG2kDecoder) as _);
+         #[cfg(feature = "webp")]
+         registry.insert(Compression::WebP, Box::new(WebPDecoder) as _);
++        #[cfg(feature = "zstd")]
+         registry.insert(Compression::ZSTD, Box::new(ZstdDecoder) as _);
+         Self(registry)
+     }
+@@ -167,6 +168,7 @@
+                 decoder.read_to_end(&mut buf)?;
+                 buf
+             }
++            #[cfg(feature = "zstd")]
+             Some(2) => {
+                 let mut decoder = zstd::Decoder::new(Cursor::new(buffer))?;
+                 let mut buf = Vec::new();
+@@ -336,9 +338,11 @@
+ }
+ 
+ /// A decoder for the Zstd compression method.
++#[cfg(feature = "zstd")]
+ #[derive(Debug, Clone)]
+ pub struct ZstdDecoder;
+ 
++#[cfg(feature = "zstd")]
+ impl Decoder for ZstdDecoder {
+     fn decode_tile(
+         &self,
+diff -ru -x Cargo.lock -x .cargo_vcs_info.json -x target "C:/Users/Felipe Flores/AppData/Local/Temp/claude/s/516434067759/scratchpad/src/async-tiff-0.4.0/src/metadata/reader.rs" vendor/async-tiff/src/metadata/reader.rs
+--- "C:/Users/Felipe Flores/AppData/Local/Temp/claude/s/516434067759/scratchpad/src/async-tiff-0.4.0/src/metadata/reader.rs"	2006-07-23 21:21:28.000000000 -0400
++++ vendor/async-tiff/src/metadata/reader.rs	2026-12-12 20:20:33.479325100 -0300
+@@ -227,7 +227,8 @@
+     /// Keep in mind that you'll still need to call [`finish`][Self::finish] to get the byte offset
+     /// of the next IFD.
+     pub async fn read<F: MetadataFetch>(&self, fetch: &F) -> AsyncTiffResult<ImageFileDirectory> {
+-        let mut tags = HashMap::with_capacity(self.tag_count as usize);
++        // FloRast: tag_count viene de la cabecera (u64 en BigTIFF); se acota la reserva previa.
++        let mut tags = HashMap::with_capacity((self.tag_count as usize).min(1024));
+         for tag_idx in 0..self.tag_count {
+             let (tag, value) = self.read_tag(fetch, tag_idx).await?;
+             tags.insert(tag, value);
+@@ -313,7 +314,19 @@
+         | Type::IFD8 => 8,
+     };
+ 
+-    let value_byte_length = count.checked_mul(tag_size).unwrap();
++    // FloRast: un conteo corrupto en la cabecera no debe provocar un panic
++    // (desbordamiento) ni una reserva gigante (`Vec::with_capacity(count)` más
++    // abajo), que aborta el proceso. 256 MiB por valor de etiqueta es mucho más
++    // de lo que usa cualquier TIFF real.
++    const MAX_TAG_VALUE_BYTES: u64 = 256 * 1024 * 1024;
++    let value_byte_length = count
++        .checked_mul(tag_size)
++        .filter(|&len| len <= MAX_TAG_VALUE_BYTES)
++        .ok_or_else(|| {
++            AsyncTiffError::General(format!(
++                "tag value too large: {count} values of {tag_size} bytes (corrupt file?)"
++            ))
++        })?;
+ 
+     // Case 2: there is one value.
+     if count == 1 {

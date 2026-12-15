@@ -1,0 +1,22 @@
+[package]
+name = "florast-warp"
+description = "FloRast: reproyección por bloque de salida, remuestreo y mosaico"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+florast-core.workspace = true
+proj-core.workspace = true
+ndarray.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+florast-io.workspace = true
+proptest.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

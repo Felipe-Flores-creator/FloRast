@@ -1,0 +1,96 @@
+"""FloRast: motor ráster en Rust para imágenes satelitales a gran escala.
+
+Todo el trabajo corre fuera del hilo que llama y con el GIL liberado:
+las funciones que procesan devuelven de inmediato un :class:`Job` con
+``progress()``, ``cancel()``, ``wait(timeout)`` y ``result()``.
+
+Ejemplo (el caso emblemático)::
+
+    import florast
+    job = florast.composite(
+        bbox=(-72.04, -34.52, -71.96, -34.46),
+        datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
+        output="ndvi_mediana.tif",
+    )
+    while not job.wait(0.5):
+        print(job.progress())
+    print(job.result())
+
+Recortar con un polígono (GeoJSON) en vez de un rectángulo::
+
+    job = florast.composite(aoi="predio.geojson", datetime=..., output=...)
+
+Estadísticas zonales por polígono (sin GDAL, con memoria acotada)::
+
+    job = florast.zonal_stats("ndvi_mediana.tif", "predios.geojson", "stats.csv")
+    job.result()
+    filas = florast.read_zonal_csv("stats.csv")
+
+Autor: Felipe Flores (fundador y desarrollador). Licencia: ver ``LICENSE``
+(uso libre con reconocimiento; en uso comercial se debe reconocer a Felipe
+Flores). Aportes voluntarios: felipe.ignacio.geo@gmail.com
+"""
+
+__author__ = "Felipe Flores"
+__license__ = "Licencia FloRast de uso libre con reconocimiento 1.0"
+
+from ._florast import (
+    CancelledError,
+    CorruptFileError,
+    Engine,
+    FileError,
+    FloRastError,
+    InternalError,
+    InvalidInputError,
+    Job,
+    NetworkError,
+    NotFoundError,
+    OutOfMemoryError,
+    UnsupportedError,
+    composite,
+    version,
+    zonal_stats,
+)
+
+__version__ = version()
+
+
+def read_zonal_csv(path):
+    """Lee el CSV de :func:`zonal_stats` como una lista de dicts. Los campos
+    ``_count`` (int) y ``_sum``, ``_mean``, ``_min``, ``_max``, ``_stdev``
+    (float, o ``None`` si el polígono no tiene píxeles válidos) se
+    convierten; los atributos quedan como texto."""
+    import csv
+
+    out = []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            for k in ("_sum", "_mean", "_min", "_max", "_stdev"):
+                row[k] = float(row[k]) if row.get(k) else None
+            row["_count"] = int(row["_count"])
+            out.append(row)
+    return out
+
+#: Clases SCL de Sentinel-2 excluidas por defecto: sin dato, saturado,
+#: sombra de nube, nube media y alta probabilidad, cirros.
+DEFAULT_SCL_EXCLUDE = (0, 1, 3, 8, 9, 10)
+
+__all__ = [
+    "CancelledError",
+    "CorruptFileError",
+    "DEFAULT_SCL_EXCLUDE",
+    "Engine",
+    "FileError",
+    "FloRastError",
+    "InternalError",
+    "InvalidInputError",
+    "Job",
+    "NetworkError",
+    "NotFoundError",
+    "OutOfMemoryError",
+    "UnsupportedError",
+    "composite",
+    "read_zonal_csv",
+    "version",
+    "zonal_stats",
+]

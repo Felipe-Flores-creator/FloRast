@@ -1,0 +1,24 @@
+[package]
+name = "florast-bench"
+description = "FloRast: herramientas de medición (asignador instrumentado, prueba de memoria, curva de speedup). No se publica."
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+florast-core.workspace = true
+florast-io.workspace = true
+florast-ops.workspace = true
+florast-warp.workspace = true
+florast-stac.workspace = true
+serde_json.workspace = true
+ndarray.workspace = true
+futures.workspace = true
+
+# Sin `[lints] workspace = true`: el asignador instrumentado necesita `unsafe`
+# (implementa `GlobalAlloc` delegando en `System`). Solo herramientas de medición.
+[lints.clippy]
+unwrap_used = "deny"

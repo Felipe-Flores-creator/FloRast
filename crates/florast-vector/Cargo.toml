@@ -1,0 +1,24 @@
+[package]
+name = "florast-vector"
+description = "FloRast: polígonos sin GDAL (GeoJSON), rasterizado por bloques, recorte y estadísticas zonales con memoria acotada"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+florast-core.workspace = true
+florast-io.workspace = true
+florast-warp.workspace = true
+serde.workspace = true
+# preserve_order: las columnas del CSV siguen el orden de los atributos del archivo.
+serde_json = { workspace = true, features = ["preserve_order"] }
+futures.workspace = true
+
+[dev-dependencies]
+ndarray.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

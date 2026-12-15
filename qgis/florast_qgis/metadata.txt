@@ -1,0 +1,19 @@
+[general]
+name=FloRast
+qgisMinimumVersion=3.40
+qgisMaximumVersion=4.99
+supportsQt6=True
+description=Composiciones temporales de imágenes satelitales (Sentinel-2 desde STAC) con un motor en Rust que no congela ni cierra QGIS.
+about=FloRast procesa por bloques, con un presupuesto de memoria fijo, cancelación en menos de 1 s y, por defecto, en un proceso separado: si el motor falla, QGIS sigue funcionando. Agrega al Processing Toolbox el algoritmo "Composición temporal de índice espectral" (NDVI, NDWI, NBR, EVI; mediana, media, mínimo, máximo o conteo, con máscara de nubes SCL).
+version=0.0.1
+author=Felipe Flores
+email=felipe.ignacio.geo@gmail.com
+repository=https://github.com/Felipe-Flores-creator/FloRast
+tracker=https://github.com/Felipe-Flores-creator/FloRast/issues
+homepage=https://github.com/Felipe-Flores-creator/FloRast
+category=Analysis
+tags=raster,sentinel-2,stac,ndvi,composite,rust,processing
+experimental=True
+deprecated=False
+hasProcessingProvider=yes
+license=GPL-2.0-or-later (solo el complemento; la librería FloRast tiene su propia licencia)

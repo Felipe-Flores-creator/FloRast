@@ -1,0 +1,23 @@
+[package]
+name = "florast-core"
+description = "FloRast: núcleo (tipos ráster, grilla de bloques, errores, cancelación, progreso y motor de ejecución)"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ndarray.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+futures.workspace = true
+rayon.workspace = true
+sysinfo.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

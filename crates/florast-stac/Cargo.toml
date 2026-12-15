@@ -1,0 +1,26 @@
+[package]
+name = "florast-stac"
+description = "FloRast: búsqueda STAC mínima y composición temporal desde un catálogo"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+florast-core.workspace = true
+florast-io.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+florast-warp.workspace = true
+florast-ops.workspace = true
+florast-vector.workspace = true
+futures.workspace = true
+tokio.workspace = true
+bytes.workspace = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

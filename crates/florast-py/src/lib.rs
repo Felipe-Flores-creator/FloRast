@@ -1,0 +1,613 @@
+//! `florast-py`: bindings de Python de FloRast (módulo nativo
+//! `florast._florast`; la API pública está en el paquete `florast`).
+//!
+//! Reglas (ver `docs/DESIGN.md` §5.5):
+//!
+//! - **Nunca bloquear al llamador:** las funciones que hacen trabajo devuelven
+//!   un [`Job`] de inmediato; búsqueda, lecturas, cálculo y escritura corren en
+//!   hilos del motor.
+//! - **GIL liberado:** toda llamada que pueda esperar (`Job.wait`,
+//!   `Job.result`, crear un motor) corre dentro de `Python::detach`. Las demás
+//!   (`progress`, `cancel`) solo leen o escriben un estado compartido.
+//! - **Ningún panic cruza la frontera:** cada punto de entrada pasa por
+//!   [`guard`], que convierte un panic en `florast.InternalError`.
+//! - Errores tipados: cada variante de `FloRastError` es una excepción de
+//!   Python (todas heredan de `florast.FloRastError`).
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use florast_core::{
+    Engine as CoreEngine, EngineOptions, FloRastError, JobHandle, JobOutput, MemoryLimit, Progress,
+    RunOptions,
+};
+use florast_io::{CogOptions, Compression};
+use florast_stac::composite::{Composite, CompositeReport, SpectralIndex, Statistic};
+use florast_vector::zonal::{Zonal, ZonalReport};
+use pyo3::create_exception;
+use pyo3::exceptions::PyException;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+
+create_exception!(
+    _florast,
+    PyFloRastError,
+    PyException,
+    "Error base de FloRast."
+);
+create_exception!(
+    _florast,
+    CancelledError,
+    PyFloRastError,
+    "El trabajo fue cancelado."
+);
+create_exception!(
+    _florast,
+    InvalidInputError,
+    PyFloRastError,
+    "Parámetro no válido."
+);
+create_exception!(
+    _florast,
+    UnsupportedError,
+    PyFloRastError,
+    "Operación o formato no soportado."
+);
+create_exception!(
+    _florast,
+    NetworkError,
+    PyFloRastError,
+    "Fallo de red al leer un recurso remoto."
+);
+create_exception!(
+    _florast,
+    NotFoundError,
+    PyFloRastError,
+    "El recurso no existe."
+);
+create_exception!(
+    _florast,
+    CorruptFileError,
+    PyFloRastError,
+    "Archivo corrupto o no válido."
+);
+create_exception!(
+    _florast,
+    FileError,
+    PyFloRastError,
+    "Error de archivo local (permisos, disco lleno…)."
+);
+create_exception!(
+    _florast,
+    OutOfMemoryError,
+    PyFloRastError,
+    "Memoria insuficiente dentro del presupuesto."
+);
+create_exception!(
+    _florast,
+    InternalError,
+    PyFloRastError,
+    "Defecto de FloRast (incluye panics capturados)."
+);
+
+/// Convierte un error de FloRast en la excepción de Python correspondiente.
+fn to_py(e: FloRastError) -> PyErr {
+    let msg = e.to_string();
+    match e {
+        FloRastError::Cancelled => CancelledError::new_err(msg),
+        FloRastError::InvalidInput(_) => InvalidInputError::new_err(msg),
+        FloRastError::Unsupported { .. } => UnsupportedError::new_err(msg),
+        FloRastError::Network { .. } => NetworkError::new_err(msg),
+        FloRastError::NotFound { .. } => NotFoundError::new_err(msg),
+        FloRastError::CorruptFile { .. } => CorruptFileError::new_err(msg),
+        FloRastError::Io { .. } => FileError::new_err(msg),
+        FloRastError::OutOfMemory { .. } => OutOfMemoryError::new_err(msg),
+        _ => InternalError::new_err(msg),
+    }
+}
+
+/// Ejecuta `f` capturando panics: ninguno cruza a Python.
+fn guard<T>(f: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(r) => r,
+        Err(p) => Err(InternalError::new_err(format!(
+            "error interno de FloRast (por favor, repórtelo): panic: {}",
+            florast_core::panic::panic_message(&*p)
+        ))),
+    }
+}
+
+/// Motor de FloRast: pool de cómputo, runtime de E/S y presupuesto de
+/// memoria, compartidos por los trabajos que lance.
+///
+/// `memory_mib`: límite de memoria en MiB (`None`: automático, una fracción
+/// conservadora de la RAM disponible). `threads`: hilos de cómputo (`None`:
+/// núcleos − 1, para dejar CPU a la interfaz).
+#[pyclass(frozen, module = "florast")]
+struct Engine {
+    inner: Arc<CoreEngine>,
+}
+
+#[pymethods]
+impl Engine {
+    #[new]
+    #[pyo3(signature = (memory_mib=None, threads=None, cache_fraction=0.25))]
+    fn new(
+        py: Python<'_>,
+        memory_mib: Option<u64>,
+        threads: Option<usize>,
+        cache_fraction: f64,
+    ) -> PyResult<Self> {
+        guard(|| {
+            let opts = EngineOptions {
+                memory: match memory_mib {
+                    Some(m) => MemoryLimit::Bytes(m.saturating_mul(1024 * 1024)),
+                    None => MemoryLimit::Auto,
+                },
+                compute_threads: threads,
+                cache_fraction,
+                ..Default::default()
+            };
+            let e = py.detach(|| CoreEngine::new(opts)).map_err(to_py)?;
+            Ok(Self { inner: Arc::new(e) })
+        })
+    }
+
+    /// Límite de memoria del motor, en bytes.
+    #[getter]
+    fn memory_limit(&self) -> u64 {
+        self.inner.memory_budget().limit()
+    }
+
+    /// Memoria reservada ahora, en bytes.
+    #[getter]
+    fn memory_used(&self) -> u64 {
+        self.inner.memory_budget().used()
+    }
+
+    /// Pico de memoria reservada desde que se creó el motor, en bytes.
+    #[getter]
+    fn memory_peak(&self) -> u64 {
+        self.inner.memory_budget().peak()
+    }
+
+    /// Bytes retenidos por la caché de teselas (parte de `memory_used`).
+    #[getter]
+    fn cache_bytes(&self) -> u64 {
+        self.inner.tile_cache().stats().bytes
+    }
+
+    /// Vacía la caché de teselas y devuelve su memoria al presupuesto.
+    fn clear_cache(&self) {
+        self.inner.tile_cache().clear();
+    }
+
+    /// Hilos de cómputo.
+    #[getter]
+    fn threads(&self) -> usize {
+        self.inner.compute_threads()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "florast.Engine(memory_mib={}, threads={})",
+            self.inner.memory_budget().limit() / (1024 * 1024),
+            self.inner.compute_threads()
+        )
+    }
+}
+
+/// Motor compartido por defecto (se crea en el primer uso, no al importar).
+fn default_engine(py: Python<'_>) -> PyResult<Arc<CoreEngine>> {
+    static DEFAULT: OnceLock<Arc<CoreEngine>> = OnceLock::new();
+    if let Some(e) = DEFAULT.get() {
+        return Ok(Arc::clone(e));
+    }
+    let e = py
+        .detach(|| CoreEngine::new(EngineOptions::default()))
+        .map_err(to_py)?;
+    Ok(Arc::clone(DEFAULT.get_or_init(|| Arc::new(e))))
+}
+
+/// Informe de la preparación de un trabajo, según su tipo.
+enum JobReport {
+    Composite(Arc<Mutex<CompositeReport>>),
+    Zonal(Arc<Mutex<ZonalReport>>),
+}
+
+fn poisoned<T>(_: T) -> PyErr {
+    InternalError::new_err("informe envenenado")
+}
+
+impl JobReport {
+    fn warnings(&self) -> PyResult<Vec<String>> {
+        Ok(match self {
+            Self::Composite(r) => r.lock().map_err(poisoned)?.warnings.clone(),
+            Self::Zonal(r) => r.lock().map_err(poisoned)?.warnings.clone(),
+        })
+    }
+
+    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        match self {
+            Self::Composite(r) => {
+                let r = r.lock().map_err(poisoned)?;
+                d.set_item("items", r.items)?;
+                d.set_item("days", PyList::new(py, &r.days)?)?;
+                d.set_item("epsg", r.epsg)?;
+                d.set_item("width", r.size.0)?;
+                d.set_item("height", r.size.1)?;
+                let (bytes, reqs) = r.io_totals();
+                d.set_item("bytes_read", bytes)?;
+                d.set_item("requests", reqs)?;
+                d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
+                d.set_item("manifest", r.manifest.to_string())?;
+            }
+            Self::Zonal(r) => {
+                let r = r.lock().map_err(poisoned)?;
+                d.set_item("features", r.features)?;
+                d.set_item("features_inside", r.features_inside)?;
+                d.set_item("width", r.raster_size.0)?;
+                d.set_item("height", r.raster_size.1)?;
+                d.set_item(
+                    "window",
+                    r.window.map(|w| (w.col, w.row, w.width, w.height)),
+                )?;
+                d.set_item("vector_bytes", r.vector_bytes)?;
+                let (bytes, reqs) = r.io_totals();
+                d.set_item("bytes_read", bytes)?;
+                d.set_item("requests", reqs)?;
+                d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
+            }
+        }
+        Ok(d)
+    }
+}
+
+/// Estado final de un trabajo, guardado para poder consultarlo varias veces.
+enum Outcome {
+    Running,
+    Done(Result<JobOutput, FloRastError>),
+}
+
+/// Trabajo en segundo plano. Se obtiene de inmediato al lanzarlo; nunca
+/// bloquea mientras no se llame a `wait`/`result`, y esas llamadas liberan el
+/// GIL. Soltar el objeto sin esperar cancela el trabajo.
+#[pyclass(frozen, module = "florast")]
+struct Job {
+    handle: JobHandle,
+    outcome: Mutex<Outcome>,
+    report: JobReport,
+    // Mantiene vivo el motor mientras viva el trabajo.
+    _engine: Arc<CoreEngine>,
+}
+
+impl Job {
+    /// Espera hasta `timeout` (o sin límite) y guarda el resultado. Devuelve
+    /// `true` si el trabajo terminó. Llamar con el GIL liberado.
+    fn wait_inner(&self, timeout: Option<Duration>) -> bool {
+        let Ok(mut out) = self.outcome.lock() else {
+            return true;
+        };
+        if matches!(*out, Outcome::Done(_)) {
+            return true;
+        }
+        let step = Duration::from_millis(100);
+        let mut left = timeout;
+        loop {
+            let slice = left.map_or(step, |l| l.min(step));
+            if let Some(r) = self.handle.wait_timeout(slice) {
+                *out = Outcome::Done(r);
+                return true;
+            }
+            if let Some(l) = left.as_mut() {
+                *l = l.saturating_sub(slice);
+                if l.is_zero() {
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+fn progress_dict<'py>(py: Python<'py>, p: &Progress) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("stage", &p.stage)?;
+    d.set_item("fraction", p.fraction)?;
+    d.set_item("blocks_done", p.blocks_done)?;
+    d.set_item("blocks_total", p.blocks_total)?;
+    d.set_item("elapsed", p.elapsed.as_secs_f64())?;
+    d.set_item("eta", p.eta.map(|e| e.as_secs_f64()))?;
+    Ok(d)
+}
+
+#[pymethods]
+impl Job {
+    /// Último progreso conocido (no bloquea): dict con `stage`, `fraction`,
+    /// `blocks_done`, `blocks_total`, `elapsed` y `eta` (segundos o `None`).
+    fn progress<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        guard(|| progress_dict(py, &self.handle.progress()))
+    }
+
+    /// Pide la cancelación (no bloquea). El trabajo se detiene en menos de
+    /// 1 s, libera su memoria y borra la salida parcial.
+    fn cancel(&self) {
+        self.handle.cancel();
+    }
+
+    /// `True` si el trabajo terminó (con éxito, error o cancelación).
+    #[getter]
+    fn done(&self) -> bool {
+        self.handle.is_finished()
+    }
+
+    /// Espera como máximo `timeout` segundos (`None`: sin límite) con el GIL
+    /// liberado. Devuelve `True` si el trabajo terminó.
+    #[pyo3(signature = (timeout=None))]
+    fn wait(&self, py: Python<'_>, timeout: Option<f64>) -> PyResult<bool> {
+        guard(|| {
+            let t = match timeout {
+                Some(s) if s.is_finite() && s >= 0.0 => Some(Duration::from_secs_f64(s)),
+                Some(s) if s.is_finite() => {
+                    return Err(InvalidInputError::new_err(format!("timeout {s} negativo")));
+                }
+                _ => None,
+            };
+            Ok(py.detach(|| self.wait_inner(t)))
+        })
+    }
+
+    /// Espera el final (GIL liberado) y devuelve un dict con `path`, `blocks`,
+    /// `elapsed` y los tiempos por etapa; si el trabajo falló o se canceló,
+    /// lanza la excepción correspondiente.
+    fn result<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        guard(|| {
+            py.detach(|| self.wait_inner(None));
+            let out = self
+                .outcome
+                .lock()
+                .map_err(|_| InternalError::new_err("estado del trabajo envenenado"))?;
+            match &*out {
+                Outcome::Done(Ok(o)) => {
+                    let d = PyDict::new(py);
+                    d.set_item("path", o.path.to_string_lossy())?;
+                    d.set_item("blocks", o.blocks)?;
+                    d.set_item("elapsed", o.elapsed.as_secs_f64())?;
+                    let s = PyDict::new(py);
+                    let st = &o.stages;
+                    for (k, v) in [
+                        ("read", st.read),
+                        ("decode", st.decode),
+                        ("map", st.map),
+                        ("encode", st.encode),
+                        ("write", st.write),
+                        ("memory_wait", st.memory_wait),
+                    ] {
+                        s.set_item(k, v.as_secs_f64())?;
+                    }
+                    d.set_item("stages", s)?;
+                    Ok(d)
+                }
+                Outcome::Done(Err(e)) => Err(to_py(e.duplicate())),
+                Outcome::Running => Err(InternalError::new_err("el trabajo no terminó")),
+            }
+        })
+    }
+
+    /// Avisos del trabajo (escenas omitidas, etc.), como lista de textos.
+    fn warnings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        guard(|| PyList::new(py, self.report.warnings()?))
+    }
+
+    /// Lo que la preparación averiguó (dict). Composición: ítems
+    /// encontrados, días usados, grilla, bytes leídos y pedidos, avisos y el
+    /// manifiesto de escenas (JSON). Estadísticas zonales: elementos, cuántos
+    /// tocan el ráster, ventana leída, memoria vectorial, bytes leídos y
+    /// avisos.
+    fn report<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        guard(|| self.report.to_dict(py))
+    }
+
+    fn __repr__(&self) -> String {
+        let p = self.handle.progress();
+        format!(
+            "florast.Job(stage={:?}, fraction={:.3})",
+            p.stage, p.fraction
+        )
+    }
+}
+
+/// Callback de progreso de Python: se llama desde un hilo del motor tomando
+/// el GIL un instante, como máximo una vez por intervalo del motor (100 ms).
+/// Sus excepciones se informan con `sys.unraisablehook` y no detienen el
+/// trabajo. No debe tocar la interfaz de Qt: en QGIS, usar el sondeo de
+/// `Job.progress()` desde el hilo de la tarea.
+fn progress_callback(cb: Py<PyAny>) -> florast_core::ProgressFn {
+    Arc::new(move |p: &Progress| {
+        Python::attach(|py| {
+            let r = progress_dict(py, p).and_then(|d| cb.call1(py, (d,)));
+            if let Err(e) = r {
+                e.write_unraisable(py, None);
+            }
+        });
+    })
+}
+
+/// Composición temporal de un índice espectral desde un catálogo STAC (el
+/// caso emblemático). Vuelve de inmediato con un `Job`.
+#[pyfunction]
+#[pyo3(signature = (
+    bbox=None, datetime=None, output=None, *, aoi=None, index="ndvi", statistic="median",
+    max_cloud=None, scl_exclude=None, utm_zone=None, resolution=10.0,
+    catalog=None, collection=None, skip_failed=false, tile_size=512,
+    deflate_level=6, engine=None, on_progress=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn composite(
+    py: Python<'_>,
+    bbox: Option<[f64; 4]>,
+    datetime: Option<&str>,
+    output: Option<PathBuf>,
+    aoi: Option<PathBuf>,
+    index: &str,
+    statistic: &str,
+    max_cloud: Option<f64>,
+    scl_exclude: Option<Vec<f64>>,
+    utm_zone: Option<u8>,
+    resolution: f64,
+    catalog: Option<String>,
+    collection: Option<String>,
+    skip_failed: bool,
+    tile_size: usize,
+    deflate_level: u32,
+    engine: Option<&Bound<'_, Engine>>,
+    on_progress: Option<Py<PyAny>>,
+) -> PyResult<Job> {
+    guard(|| {
+        let bbox = match (bbox, &aoi) {
+            (Some(b), None) => b,
+            (None, Some(_)) => [0.0; 4],
+            (Some(_), Some(_)) => {
+                return Err(InvalidInputError::new_err(
+                    "dé bbox o aoi, no ambos (con aoi, la región es su envolvente)",
+                ));
+            }
+            (None, None) => {
+                return Err(InvalidInputError::new_err(
+                    "falta la región: dé bbox=(oeste, sur, este, norte) o aoi='poligono.geojson'",
+                ));
+            }
+        };
+        let datetime = datetime.ok_or_else(|| {
+            InvalidInputError::new_err(
+                "falta datetime ('AAAA-MM-DDT00:00:00Z/AAAA-MM-DDT23:59:59Z')",
+            )
+        })?;
+        let output =
+            output.ok_or_else(|| InvalidInputError::new_err("falta output (ruta .tif)"))?;
+        let mut req = Composite::new(bbox, datetime, output);
+        req.aoi = aoi;
+        req.index = SpectralIndex::parse(index).map_err(to_py)?;
+        req.statistic = Statistic::parse(statistic).map_err(to_py)?;
+        req.max_cloud = max_cloud;
+        if let Some(s) = scl_exclude {
+            req.scl_exclude = s;
+        }
+        req.utm_zone = utm_zone;
+        req.resolution = resolution;
+        if let Some(c) = catalog {
+            req.catalog = c;
+        }
+        if let Some(c) = collection {
+            req.collection = c;
+        }
+        req.skip_failed = skip_failed;
+        req.cog = CogOptions {
+            tile_size,
+            compression: if deflate_level == 0 {
+                Compression::None
+            } else {
+                Compression::Deflate {
+                    level: deflate_level.min(9),
+                }
+            },
+            ..CogOptions::default()
+        };
+        let engine = match engine {
+            Some(e) => Arc::clone(&e.get().inner),
+            None => default_engine(py)?,
+        };
+        let report = Arc::new(Mutex::new(CompositeReport::default()));
+        let rep = Arc::clone(&report);
+        let run = RunOptions {
+            progress: on_progress.map(progress_callback),
+            ..RunOptions::default()
+        };
+        let handle = engine
+            .spawn_prepared(
+                Box::new(move |p| florast_stac::composite::prepare(&req, p, &rep)),
+                run,
+            )
+            .map_err(to_py)?;
+        Ok(Job {
+            handle,
+            outcome: Mutex::new(Outcome::Running),
+            report: JobReport::Composite(report),
+            _engine: engine,
+        })
+    })
+}
+
+/// Estadísticas zonales: resume la banda `band` de un ráster (COG o GeoTIFF
+/// en mosaicos, local o `http(s)://`) dentro de cada polígono de un GeoJSON
+/// y escribe un CSV con `fid`, los atributos y `_count`, `_sum`, `_mean`,
+/// `_min`, `_max`, `_stdev`. Vuelve de inmediato con un `Job`.
+#[pyfunction]
+#[pyo3(signature = (raster, zones, output, *, band=1, block_size=512, engine=None, on_progress=None))]
+#[allow(clippy::too_many_arguments)]
+fn zonal_stats(
+    py: Python<'_>,
+    raster: &str,
+    zones: PathBuf,
+    output: PathBuf,
+    band: usize,
+    block_size: usize,
+    engine: Option<&Bound<'_, Engine>>,
+    on_progress: Option<Py<PyAny>>,
+) -> PyResult<Job> {
+    guard(|| {
+        let mut req = Zonal::new(raster, zones, output);
+        req.band = band;
+        req.block_size = block_size;
+        let engine = match engine {
+            Some(e) => Arc::clone(&e.get().inner),
+            None => default_engine(py)?,
+        };
+        let report = Arc::new(Mutex::new(ZonalReport::default()));
+        let rep = Arc::clone(&report);
+        let run = RunOptions {
+            progress: on_progress.map(progress_callback),
+            ..RunOptions::default()
+        };
+        let handle = engine
+            .spawn_prepared(
+                Box::new(move |p| florast_vector::zonal::prepare(&req, p, &rep)),
+                run,
+            )
+            .map_err(to_py)?;
+        Ok(Job {
+            handle,
+            outcome: Mutex::new(Outcome::Running),
+            report: JobReport::Zonal(report),
+            _engine: engine,
+        })
+    })
+}
+
+/// Versión de FloRast.
+#[pyfunction]
+fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[pymodule]
+fn _florast(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = m.py();
+    m.add_class::<Engine>()?;
+    m.add_class::<Job>()?;
+    m.add_function(wrap_pyfunction!(composite, m)?)?;
+    m.add_function(wrap_pyfunction!(zonal_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(version, m)?)?;
+    m.add("FloRastError", py.get_type::<PyFloRastError>())?;
+    m.add("CancelledError", py.get_type::<CancelledError>())?;
+    m.add("InvalidInputError", py.get_type::<InvalidInputError>())?;
+    m.add("UnsupportedError", py.get_type::<UnsupportedError>())?;
+    m.add("NetworkError", py.get_type::<NetworkError>())?;
+    m.add("NotFoundError", py.get_type::<NotFoundError>())?;
+    m.add("CorruptFileError", py.get_type::<CorruptFileError>())?;
+    m.add("FileError", py.get_type::<FileError>())?;
+    m.add("OutOfMemoryError", py.get_type::<OutOfMemoryError>())?;
+    m.add("InternalError", py.get_type::<InternalError>())?;
+    Ok(())
+}

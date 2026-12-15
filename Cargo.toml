@@ -1,0 +1,79 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/florast-core",
+    "crates/florast-io",
+    "crates/florast-ops",
+    "crates/florast-warp",
+    "crates/florast-stac",
+    "crates/florast-vector",
+    "crates/florast-py",
+    "crates/florast-worker",
+    "tools/florast-bench",
+]
+exclude = ["vendor/async-tiff"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license-file = "LICENSE"
+authors = ["Felipe Flores <felipe.ignacio.geo@gmail.com>"]
+rust-version = "1.95"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[workspace.dependencies]
+async-tiff = { version = "0.4", default-features = false, features = ["object_store"] }
+# `http-base` + `reqwest` en vez de `http`: la feature `http` fuerza aws-lc-rs (C).
+# El proveedor criptográfico de rustls se elige en florast-io (ver DESIGN.md §10).
+object_store = { version = "0.14", default-features = false, features = ["http-base", "reqwest", "fs"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+rustls-graviola = "0.4.6"
+bytes = "1"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+weezl = "0.2"
+ruzstd = "0.9"
+ndarray = "0.17"
+thiserror = "2"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio-util = "0.7.20"
+futures = "0.3"
+async-trait = "0.1.89"
+rayon = "1.12"
+florast-core = { path = "crates/florast-core" }
+florast-io = { path = "crates/florast-io" }
+florast-ops = { path = "crates/florast-ops" }
+florast-warp = { path = "crates/florast-warp" }
+florast-stac = { path = "crates/florast-stac" }
+florast-vector = { path = "crates/florast-vector" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Transformaciones CRS en Rust puro (sin rayon ni geo-types).
+proj-core = { version = "0.13.1", default-features = false }
+url = "2"
+# Memoria disponible y límites de cgroup (MIT; solo la feature `system`).
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+proptest = "1.12"
+
+[profile.dev]
+panic = "unwind"
+
+# Dependencias optimizadas también en desarrollo: las pruebas de memoria y de
+# cancelación procesan cientos de MiB (Deflate sin optimizar es ~20× más lento).
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+panic = "unwind"
+
+# Opción B de docs/DESIGN.md §4: async-tiff 0.4.0 con `zstd` (C) convertido en
+# feature opcional. Quitar este parche cuando el cambio exista upstream.
+[patch.crates-io]
+async-tiff = { path = "vendor/async-tiff" }
