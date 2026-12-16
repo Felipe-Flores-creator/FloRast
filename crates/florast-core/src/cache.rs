@@ -18,7 +18,7 @@
 //!   ausente.
 
 use std::any::Any;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -93,6 +93,11 @@ struct State {
     bytes: u64,
     hits: u64,
     misses: u64,
+    /// Cargas registradas (cada una es una lectura y decodificación).
+    loads: u64,
+    /// Teselas distintas cargadas alguna vez (16 B por tesela: unas pocas
+    /// MiB aun para una región entera; sirve para medir lecturas repetidas).
+    seen: HashSet<TileKey>,
 }
 
 impl State {
@@ -122,6 +127,11 @@ pub struct CacheStats {
     pub bytes: u64,
     /// Entradas retenidas ahora.
     pub entries: usize,
+    /// Cargas registradas desde que se creó la caché (lecturas de teselas).
+    pub loads: u64,
+    /// Teselas distintas entre esas cargas. `loads / distinct` es cuántas
+    /// veces, en promedio, se leyó cada tesela.
+    pub distinct: u64,
 }
 
 /// Caché LRU de teselas con tope de bytes.
@@ -197,11 +207,14 @@ impl TileCache {
     /// necesitan comparten la carga); su memoria la cubre su propia reserva.
     /// Con tope 0 no se guarda nada.
     pub fn insert(&self, key: TileKey, fut: TileFuture, bytes: u64) {
-        if self.max_bytes == 0 {
-            return;
-        }
         let mut dropped = Vec::new();
         let mut s = self.lock();
+        s.loads += 1;
+        s.seen.insert(key);
+        if self.max_bytes == 0 {
+            drop(s);
+            return;
+        }
         if let Some(old) = s.remove(&key) {
             dropped.push(old);
         }
@@ -260,6 +273,8 @@ impl TileCache {
             misses: s.misses,
             bytes: s.bytes,
             entries: s.map.len(),
+            loads: s.loads,
+            distinct: s.seen.len() as u64,
         }
     }
 }

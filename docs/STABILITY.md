@@ -254,6 +254,17 @@ siguiente. `cargo clippy --workspace --all-targets -- -D warnings`: sin avisos (
 Los tiempos son de una sola corrida, en el mismo equipo y con el archivo ya en caché del sistema: sirven
 de orientación, no como comparación formal de velocidad.
 
+## Región grande y JPEG — 2026-12-15
+
+| Prueba | Resultado |
+|---|---|
+| Mitad oeste de O'Higgins (102 Mpx, 146 escenas, 2 zonas UTM, red real), límite 1 GiB | terminó en 38,5 min; **pico real del heap 911 MiB** ≤ 1 024 MiB; subregión de diagnóstico idéntica en máscara y 99,998 % idéntica en valores |
+| Orden de bloques por franjas (5 corridas, misma zona) | salidas idénticas píxel a píxel con el orden fila por fila |
+| JPEG de dron (OpenAerialMap, 3 ventanas, 154 M valores) frente a GDAL 3.9.2 (libjpeg) | **92,5 % idénticos, 97,9 % con diferencia ≤ 1, máxima 4** (de 0 a 255); medias por banda a ≤ 0,12. JPEG pierde información y cada decodificador redondea distinto: no se puede exigir igualdad bit a bit. Se probó también `zune-jpeg`: 85,3 % idénticos, se descartó |
+| Estadísticas por parcela sobre ese ortomosaico (105 parcelas) | conteo idéntico a GDAL + NumPy en todas; media a ≤ 0,24 % |
+| Archivos de prueba JPEG de `image-tiff` (`crates/florast-io/tests/jpeg.rs`) | medias a < 0,3 de GDAL (RGB: 99,4 % idénticos; YCbCr con tablas compartidas: 88,3 %) |
+| Compresión no soportada | error claro al abrir ("compresión X no soportada"), antes decía "archivo corrupto" al leer |
+
 ## Pendiente (sin medir todavía)
 
 | # | Prueba | Estado |

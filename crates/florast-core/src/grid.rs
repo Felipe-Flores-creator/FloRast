@@ -122,6 +122,26 @@ impl ChunkGrid {
         self.window(i % nx, i / nx)
     }
 
+    /// Índices de bloque recorridos por franjas de `rows` filas de bloques,
+    /// columna por columna dentro de cada franja: (0,0), (0,1), (1,0), (1,1)…
+    /// en coordenadas (columna, fila). Los bloques que comparten teselas de
+    /// origen (teselas mayores que el bloque) quedan seguidos, y la caché las
+    /// reutiliza antes de desalojarlas. Con `rows <= 1` es el orden fila-mayor.
+    pub fn strip_order(&self, rows: usize) -> Vec<usize> {
+        let (nx, ny) = (self.blocks_x(), self.blocks_y());
+        let rows = rows.max(1);
+        let mut out = Vec::with_capacity(nx * ny);
+        for top in (0..ny).step_by(rows) {
+            let bottom = (top + rows).min(ny);
+            for bx in 0..nx {
+                for by in top..bottom {
+                    out.push(by * nx + bx);
+                }
+            }
+        }
+        out
+    }
+
     /// Ventanas en orden fila-mayor.
     pub fn iter(&self) -> impl Iterator<Item = Window> + '_ {
         (0..self.len()).filter_map(|i| self.window_at(i))
@@ -131,6 +151,23 @@ impl ChunkGrid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_order_is_a_permutation() {
+        for (w, h) in [(1, 1), (5000, 3000), (1024, 1536), (600, 2000)] {
+            let g = ChunkGrid::new(w, h, 512, 512).unwrap_or_else(|_| unreachable!());
+            for rows in [0, 1, 2, 3] {
+                let mut o = g.strip_order(rows);
+                if rows <= 1 {
+                    assert_eq!(o, (0..g.len()).collect::<Vec<_>>());
+                }
+                o.sort_unstable();
+                assert_eq!(o, (0..g.len()).collect::<Vec<_>>());
+            }
+        }
+        let g = ChunkGrid::new(1536, 1024, 512, 512).unwrap_or_else(|_| unreachable!());
+        assert_eq!(g.strip_order(2), vec![0, 3, 1, 4, 2, 5]);
+    }
 
     #[test]
     fn covers_raster_exactly_once() {

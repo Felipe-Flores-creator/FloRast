@@ -598,6 +598,51 @@ Objetivo: que FloRast sea una opción completa **sin GDAL** para el trabajo habi
 - Sin escritura vectorial propia: el resultado es un CSV (en QGIS, una capa).
 - Desde Python y QGIS solo están la composición y las estadísticas zonales; las demás operaciones (focales, reclasificación, álgebra sobre rásters locales) solo existen en la API de Rust.
 
+## 10 nonies. Lecturas repetidas, región grande y JPEG (2026-12-15)
+
+Pedido del usuario: la prueba grande (máximo una hora) y que el PDF la muestre; antes, reducir las
+descargas repetidas. Después, probar ortomosaicos de dron.
+
+### Qué se hizo
+- **Contadores en la caché de teselas**: cargas y teselas distintas (`CacheStats::loads` y
+  `distinct`; en Python `Engine.cache_stats`). Miden cuántas veces se descargó cada tesela. Las
+  claves vistas ocupan 16 B por tesela (≈ 0,25 MiB en la región grande), fuera del presupuesto.
+- **Orden de despacho por franjas** (`ChunkGrid::strip_order`, dos filas de bloques recorridas
+  columna por columna). Los bloques se siguen **escribiendo** en orden fila-mayor; los de la fila
+  de abajo esperan con su salida codificada. Para que eso no trabe el trabajo: se usa solo si una
+  fila de bloques codificados cabe en ⅛ del límite y el primer bloque cuesta ≤ ½ del límite, y en
+  ese modo cada bloque debe caber junto a esa espera (si no, error claro). `EngineOptions::strip_order`
+  lo desactiva.
+- **JPEG** (ortomosaicos de dron): decodificador `jpeg-decoder` 0.3.2 (Rust puro, MIT/Apache, ya
+  en el árbol por `async-tiff`), con tope de salida, tablas compartidas (`JPEGTables`) y YCbCr
+  convertido a RGB como hace GDAL. Solo JPEG de 8 bits.
+- **Compresión no soportada**: se rechaza al abrir con un mensaje claro.
+- **Perfiles en Python** (pedido del usuario: elegir memoria y velocidad con código simple):
+  `Engine(profile="ahorro" | "equilibrado" | "rapido")`. Ahorro = 256 MiB y 2 hilos; equilibrado
+  (por defecto) = memoria automática, núcleos − 1, caché 25 %; rápido = memoria automática y
+  caché 50 %. `memory_mib`, `threads` y `cache_fraction` explícitos mandan sobre el perfil.
+
+### Resultados
+Ver `BENCHMARKS.md` ("Lecturas repetidas y región grande", "Ortomosaico de dron") y
+`STABILITY.md` ("Región grande y JPEG").
+
+### Decisiones
+1. **La palanca es la memoria de la caché, no el orden**: con 1 GiB y 50 % de caché, 1,02 lecturas
+   por tesela (antes 4,04). El orden por franjas queda porque no cuesta nada medible y evita
+   guardar una fila entera de teselas en regiones anchas.
+2. **No se cambió el valor por defecto de la caché (25 %)**: en trabajos locales y limitados por
+   CPU, una caché más grande reduce los bloques en vuelo (solo se le pide memoria cuando no hay
+   ninguno). No se midió; para datos en la nube se recomienda `cache_fraction=0.5`.
+3. **`jpeg-decoder` y no `zune-jpeg`**: frente a GDAL, 92,5 % frente a 85,3 % de valores idénticos.
+
+### Deuda técnica
+- Región grande: 2,83 lecturas por tesela con 1 GiB. Opciones: caché de bytes comprimidos (≈ la
+  mitad de memoria por tesela), o franjas más altas cuando sobra memoria.
+- GeoTIFF por franjas (sin teselas): habitual en algunas exportaciones de Pix4D o Metashape; hoy se
+  rechaza.
+- Igualdad bit a bit con GDAL en JPEG: exigiría imitar el IDCT y el remuestreo de croma de libjpeg.
+- Valor por defecto de la caché según el tipo de trabajo (nube o local), con medición.
+
 ## 11. Próximos pasos
 
 1. Confirmación del cierre de la Fase 5 y de la parte vectorial.

@@ -26,7 +26,7 @@ use florast_io::{CogOptions, Compression};
 use florast_stac::composite::{Composite, CompositeReport, SpectralIndex, Statistic};
 use florast_vector::zonal::{Zonal, ZonalReport};
 use pyo3::create_exception;
-use pyo3::exceptions::PyException;
+use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
@@ -121,37 +121,71 @@ fn guard<T>(f: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
 /// Motor de FloRast: pool de cómputo, runtime de E/S y presupuesto de
 /// memoria, compartidos por los trabajos que lance.
 ///
-/// `memory_mib`: límite de memoria en MiB (`None`: automático, una fracción
-/// conservadora de la RAM disponible). `threads`: hilos de cómputo (`None`:
-/// núcleos − 1, para dejar CPU a la interfaz).
+/// `profile`: forma simple de elegir entre memoria y velocidad:
+/// - `"ahorro"`: 256 MiB y 2 hilos; deja el equipo libre, es el más lento.
+/// - `"equilibrado"` (por defecto): memoria automática (la mitad de la RAM
+///   disponible), núcleos − 1 hilos, 25 % de la memoria para la caché.
+/// - `"rapido"`: memoria automática y 50 % para la caché de teselas: con
+///   datos en la nube descarga menos veces lo mismo.
+///
+/// Los demás parámetros, si se dan, mandan sobre el perfil: `memory_mib`
+/// (límite en MiB), `threads` (hilos de cómputo) y `cache_fraction`
+/// (fracción del límite para la caché de teselas, de 0 a 1).
 #[pyclass(frozen, module = "florast")]
 struct Engine {
     inner: Arc<CoreEngine>,
+    profile: &'static str,
+}
+
+/// (nombre, MiB, hilos, caché) de cada perfil.
+fn profile_defaults(
+    name: Option<&str>,
+) -> PyResult<(&'static str, Option<u64>, Option<usize>, f64)> {
+    let key = name.map(|n| n.trim().to_lowercase());
+    match key.as_deref() {
+        None | Some("equilibrado") => Ok(("equilibrado", None, None, 0.25)),
+        Some("ahorro") => Ok(("ahorro", Some(256), Some(2), 0.25)),
+        Some("rapido") | Some("rápido") => Ok(("rapido", None, None, 0.5)),
+        Some(other) => Err(PyValueError::new_err(format!(
+            "perfil desconocido '{other}': use \"ahorro\", \"equilibrado\" o \"rapido\""
+        ))),
+    }
 }
 
 #[pymethods]
 impl Engine {
     #[new]
-    #[pyo3(signature = (memory_mib=None, threads=None, cache_fraction=0.25))]
+    #[pyo3(signature = (memory_mib=None, threads=None, cache_fraction=None, profile=None))]
     fn new(
         py: Python<'_>,
         memory_mib: Option<u64>,
         threads: Option<usize>,
-        cache_fraction: f64,
+        cache_fraction: Option<f64>,
+        profile: Option<&str>,
     ) -> PyResult<Self> {
         guard(|| {
+            let (name, p_mem, p_threads, p_cache) = profile_defaults(profile)?;
             let opts = EngineOptions {
-                memory: match memory_mib {
+                memory: match memory_mib.or(p_mem) {
                     Some(m) => MemoryLimit::Bytes(m.saturating_mul(1024 * 1024)),
                     None => MemoryLimit::Auto,
                 },
-                compute_threads: threads,
-                cache_fraction,
+                compute_threads: threads.or(p_threads),
+                cache_fraction: cache_fraction.unwrap_or(p_cache),
                 ..Default::default()
             };
             let e = py.detach(|| CoreEngine::new(opts)).map_err(to_py)?;
-            Ok(Self { inner: Arc::new(e) })
+            Ok(Self {
+                inner: Arc::new(e),
+                profile: name,
+            })
         })
+    }
+
+    /// Perfil con que se creó el motor.
+    #[getter]
+    fn profile(&self) -> &'static str {
+        self.profile
     }
 
     /// Límite de memoria del motor, en bytes.
@@ -178,6 +212,23 @@ impl Engine {
         self.inner.tile_cache().stats().bytes
     }
 
+    /// Estadísticas de la caché de teselas desde que se creó el motor:
+    /// `loads` (teselas leídas), `distinct` (teselas distintas entre ellas),
+    /// `hits`, `misses`, `bytes` y `entries`. `loads / distinct` dice cuántas
+    /// veces se leyó en promedio cada tesela (1,0 = ninguna lectura repetida).
+    #[getter]
+    fn cache_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let s = self.inner.tile_cache().stats();
+        let d = PyDict::new(py);
+        d.set_item("loads", s.loads)?;
+        d.set_item("distinct", s.distinct)?;
+        d.set_item("hits", s.hits)?;
+        d.set_item("misses", s.misses)?;
+        d.set_item("bytes", s.bytes)?;
+        d.set_item("entries", s.entries)?;
+        Ok(d)
+    }
+
     /// Vacía la caché de teselas y devuelve su memoria al presupuesto.
     fn clear_cache(&self) {
         self.inner.tile_cache().clear();
@@ -191,7 +242,8 @@ impl Engine {
 
     fn __repr__(&self) -> String {
         format!(
-            "florast.Engine(memory_mib={}, threads={})",
+            "florast.Engine(profile={:?}, memory_mib={}, threads={})",
+            self.profile,
             self.inner.memory_budget().limit() / (1024 * 1024),
             self.inner.compute_threads()
         )

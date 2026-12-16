@@ -16,6 +16,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     BaseDocTemplate,
+    Image,
     Frame,
     KeepTogether,
     NextPageTemplate,
@@ -29,6 +30,7 @@ from reportlab.platypus import (
 )
 
 OUT = sys.argv[1]
+IMG = __import__("os").path.join(__import__("os").path.dirname(__file__), "img")
 F = r"C:\Windows\Fonts"
 pdfmetrics.registerFont(TTFont("Segoe", F + r"\segoeui.ttf"))
 pdfmetrics.registerFont(TTFont("Segoe-B", F + r"\segoeuib.ttf"))
@@ -57,8 +59,8 @@ CW = W - 2 * M
 ss = {}
 ss["body"] = ParagraphStyle("body", fontName="Segoe", fontSize=10, leading=14.5, textColor=INK, spaceAfter=6)
 ss["lead"] = ParagraphStyle("lead", parent=ss["body"], fontName="Segoe-L", fontSize=12.5, leading=18, spaceAfter=10)
-ss["h1"] = ParagraphStyle("h1", fontName="Segoe-SB", fontSize=19, leading=24, textColor=INK, spaceBefore=16, spaceAfter=8)
-ss["h2"] = ParagraphStyle("h2", fontName="Segoe-SB", fontSize=13, leading=17, textColor=GREEN, spaceBefore=10, spaceAfter=5)
+ss["h1"] = ParagraphStyle("h1", fontName="Segoe-SB", fontSize=19, leading=24, textColor=INK, spaceBefore=16, spaceAfter=8, keepWithNext=1)
+ss["h2"] = ParagraphStyle("h2", fontName="Segoe-SB", fontSize=13, leading=17, textColor=GREEN, spaceBefore=10, spaceAfter=5, keepWithNext=1)
 ss["kicker"] = ParagraphStyle("kicker", fontName="Segoe-B", fontSize=8.5, leading=11, textColor=GREEN, spaceAfter=2)
 ss["cell"] = ParagraphStyle("cell", fontName="Segoe", fontSize=8.6, leading=11.4, textColor=INK)
 ss["cellh"] = ParagraphStyle("cellh", parent=ss["cell"], fontName="Segoe-B", textColor=colors.white)
@@ -179,7 +181,6 @@ def pipeline():
     d.add(Rect(0, 4, CW, 22, rx=3, ry=3, fillColor=AMBER_L, strokeColor=None))
     d.add(String(CW / 2, 12, "Todo por bloques de 512 × 512 px  ·  un solo límite de memoria  ·  cancelable en milisegundos  ·  fuera del hilo de QGIS",
                  fontName="Segoe-SB", fontSize=8, fillColor=AMBER, textAnchor="middle"))
-    d.add(String(0, y + bh + 10, "UNA SOLA LLAMADA", fontName="Segoe-B", fontSize=7.5, fillColor=GREEN))
     return d
 
 
@@ -227,13 +228,13 @@ def books():
                  fontName="Segoe-I", fontSize=7.6, fillColor=MUTED, textAnchor="middle"))
     # Derecha: por bloques
     x0 = half + 16
-    d.add(String(x0, 140, "FloRast: un pedazo a la vez", fontName="Segoe-SB", fontSize=9.5, fillColor=GREEN))
+    d.add(String(x0, 140, "FloRast: un pétalo a la vez", fontName="Segoe-SB", fontSize=9.5, fillColor=GREEN))
     for i in range(6):
         for j in range(4):
             done = (j * 6 + i) < 14
             d.add(Rect(x0 + i * 24, 50 + j * 18, 21, 15, fillColor=GREEN if done else ROW,
                        strokeColor=RULE, strokeWidth=0.4))
-    d.add(String(x0 + 72, 40, "imagen: bloques de 512 × 512 px", fontName="Segoe", fontSize=7.2, fillColor=MUTED, textAnchor="middle"))
+    d.add(String(x0 + 72, 40, "pétalos = bloques de 512 × 512 px", fontName="Segoe", fontSize=7.2, fillColor=MUTED, textAnchor="middle"))
     bx = x0 + 160
     d.add(Rect(bx, 50, half - 160, 54, fillColor=AMBER_L, strokeColor=AMBER, strokeWidth=0.8))
     d.add(String(bx + (half - 160) / 2, 108, "límite fijo (p. ej. 256 MB)", fontName="Segoe", fontSize=7.2, fillColor=AMBER, textAnchor="middle"))
@@ -242,6 +243,260 @@ def books():
     d.add(String(x0 + half / 2 - 8, 8, "La memoria no depende del área: solo cambia el tiempo",
                  fontName="Segoe-I", fontSize=7.6, fillColor=MUTED, textAnchor="middle"))
     return d
+
+
+PINK = colors.HexColor("#D9779B")      # pétalos
+PINK_L = colors.HexColor("#F6DCE6")
+PINK2 = colors.HexColor("#E99DB9")
+GOLD = colors.HexColor("#E0A526")      # centro de la flor
+RED = colors.HexColor("#C0392B")
+
+
+def flower_cells(petals=6, rc=2.7, pr=6.0, ry=4.1, rx=2.7, extent=11):
+    """Flor hecha de píxeles: [(i, j, tipo, pétalo)], tipo 'c' (centro) o 'p' (pétalo)."""
+    import math
+    step = 360 / petals
+    out = []
+    for i in range(-extent, extent + 1):
+        for j in range(-extent, extent + 1):
+            r = math.hypot(i, j)
+            if r <= rc:
+                out.append((i, j, "c", -1))
+                continue
+            ang = math.degrees(math.atan2(j, i))
+            k = round((ang - 90) / step) % petals
+            a = math.radians(90 + k * step)
+            along = i * math.cos(a) + j * math.sin(a)
+            across = -i * math.sin(a) + j * math.cos(a)
+            if ((along - pr) / ry) ** 2 + (across / rx) ** 2 <= 1:
+                out.append((i, j, "p", k))
+    return out
+
+
+def petal_axis(k, petals=6, pr=6.0):
+    import math
+    a = math.radians(90 + k * 360 / petals)
+    return pr * math.cos(a), pr * math.sin(a)
+
+
+def draw_flower(d, cx, cy, cell, state=None, stem=False, only=None, shift=None, outline_removed=True):
+    """Dibuja la flor de píxeles. state[k] ∈ {'p','done','gone','pending'}."""
+    state = state or {}
+    if stem:
+        for j in range(-20, -9):
+            d.add(Rect(cx - cell / 2 + 0.4, cy + j * cell - cell / 2 + 0.4, cell - 0.8, cell - 0.8, fillColor=GREEN, strokeColor=None))
+        for i, j in [(1, -15), (2, -15), (3, -15), (2, -14), (3, -14), (4, -14), (4, -13),
+                     (-1, -18), (-2, -18), (-3, -18), (-2, -17), (-3, -17), (-4, -17), (-4, -16)]:
+            d.add(Rect(cx + i * cell - cell / 2 + 0.4, cy + j * cell - cell / 2 + 0.4, cell - 0.8, cell - 0.8,
+                       fillColor=colors.HexColor("#4AA37B"), strokeColor=None))
+    for i, j, kind, k in flower_cells():
+        if only is not None and (kind == "c" or k not in only):
+            continue
+        st = "c" if kind == "c" else state.get(k, "p")
+        if st == "gone" and not outline_removed:
+            continue
+        x, y = i, j
+        if shift and k in shift:
+            x, y = x + shift[k][0], y + shift[k][1]
+        fill, stroke = {"c": (GOLD, None), "p": (PINK if k % 2 == 0 else PINK2, None), "done": (GREEN, None),
+                        "gone": (colors.white, RULE), "pending": (PINK_L, None)}[st]
+        d.add(Rect(cx + x * cell - cell / 2 + 0.4, cy + y * cell - cell / 2 + 0.4, cell - 0.8, cell - 0.8,
+                   fillColor=fill, strokeColor=stroke, strokeWidth=0.4))
+
+
+def arrow(d, x1, y, x2, col=MUTED):
+    d.add(Line(x1, y, x2 - 5, y, strokeColor=col, strokeWidth=1.2))
+    d.add(Polygon([x2 - 6, y + 4, x2, y, x2 - 6, y - 4], fillColor=col, strokeColor=None))
+
+
+def name_figure():
+    """El nombre: FLOR + RAST(ER), con una flor hecha de píxeles."""
+    d = Drawing(CW, 150)
+    draw_flower(d, 70, 100, 3.5, stem=True)
+    x0 = 165
+    fs = 46
+    parts = [("Flo", GREEN), ("R", INK), ("ast", BLUE)]
+    x = x0
+    pos = []
+    for t, col in parts:
+        w = pdfmetrics.stringWidth(t, "Segoe-SB", fs)
+        d.add(String(x, 70, t, fontName="Segoe-SB", fontSize=fs, fillColor=col))
+        pos.append((x, x + w))
+        x += w
+    r0, r1 = pos[1]
+    # Llave de arriba: FLOR (de F hasta la R)
+    top = 118
+    d.add(Line(pos[0][0], top, r1, top, strokeColor=GREEN, strokeWidth=1.4))
+    d.add(Line(pos[0][0], top, pos[0][0], top - 6, strokeColor=GREEN, strokeWidth=1.4))
+    d.add(Line(r1, top, r1, top - 6, strokeColor=GREEN, strokeWidth=1.4))
+    d.add(String((pos[0][0] + r1) / 2, top + 6, "FLOR", fontName="Segoe-B", fontSize=11, fillColor=GREEN, textAnchor="middle"))
+    # Llave de abajo: RAST (de la R hasta el final)
+    bot = 58
+    d.add(Line(r0, bot, pos[2][1], bot, strokeColor=BLUE, strokeWidth=1.4))
+    d.add(Line(r0, bot, r0, bot + 6, strokeColor=BLUE, strokeWidth=1.4))
+    d.add(Line(pos[2][1], bot, pos[2][1], bot + 6, strokeColor=BLUE, strokeWidth=1.4))
+    d.add(String((r0 + pos[2][1]) / 2, bot - 14, "RAST(ER)", fontName="Segoe-B", fontSize=11, fillColor=BLUE, textAnchor="middle"))
+    # Explicación a la derecha
+    tx = pos[2][1] + 28
+    lines = [
+        (GREEN, "Flor:", "una imagen se trata como una flor;"),
+        (None, "", "se le saca pétalo por pétalo y cada"),
+        (None, "", "pétalo se procesa por separado."),
+        (BLUE, "Rast:", "de ráster, una imagen hecha de"),
+        (None, "", "píxeles (cuadraditos con un valor),"),
+        (None, "", "como la flor de la izquierda."),
+    ]
+    y = 112
+    for col, head, txt in lines:
+        if head:
+            y -= 8
+            d.add(String(tx, y, head, fontName="Segoe-B", fontSize=9.5, fillColor=col))
+        d.add(String(tx + 30, y, txt, fontName="Segoe", fontSize=9, fillColor=INK))
+        y -= 12.5
+    d.add(String(70, 16, "una flor hecha de píxeles", fontName="Segoe-I", fontSize=7.5, fillColor=MUTED, textAnchor="middle"))
+    return d
+
+
+def petal_process():
+    """Pétalo por pétalo: sacar, procesar dentro del límite, armar el resultado."""
+    d = Drawing(CW, 190)
+    cell = 3.0
+    pw = CW / 4
+    cy = 112
+    titles = [("1. La imagen completa", "queda en el disco o la nube;", "no se carga entera"),
+              ("2. Se saca un pétalo", "un bloque de 512 × 512 px", ""),
+              ("3. Se procesa ese pétalo", "índice, nubes, resumen…", "dentro del límite de memoria"),
+              ("4. El resultado se arma", "pétalo por pétalo y se", "guarda en el archivo final")]
+    for n, (t, s1, s2) in enumerate(titles):
+        x = n * pw + pw / 2
+        d.add(String(x, 178, t, fontName="Segoe-SB", fontSize=8.8, fillColor=INK, textAnchor="middle"))
+        d.add(String(x, 44, s1, fontName="Segoe", fontSize=7.4, fillColor=MUTED, textAnchor="middle"))
+        d.add(String(x, 34, s2, fontName="Segoe", fontSize=7.4, fillColor=MUTED, textAnchor="middle"))
+    # 1: flor entera
+    draw_flower(d, pw / 2, cy, cell)
+    # 2: el pétalo de arriba se separa
+    draw_flower(d, pw * 1.5, cy - 14, cell, state={0: "gone"})
+    draw_flower(d, pw * 1.5, cy - 14, cell, only={0}, shift={0: (0, 8)})
+    # 3: el pétalo, procesado, dentro de la caja de memoria
+    bx, bw, bh = pw * 2 + 14, pw - 28, 92
+    d.add(Rect(bx, cy - 52, bw, bh, rx=4, ry=4, fillColor=AMBER_L, strokeColor=AMBER, strokeWidth=0.9, strokeDashArray=[3, 2]))
+    d.add(String(bx + bw / 2, cy + 28, "memoria con límite", fontName="Segoe-SB", fontSize=7.4, fillColor=AMBER, textAnchor="middle"))
+    ax, ay = petal_axis(0)
+    big = 5.0
+    draw_flower(d, pw * 2.5 - ax * big, cy - 12 - ay * big, big, only={0}, state={0: "done"})
+    # 4: resultado parcial
+    draw_flower(d, pw * 3.5, cy, cell, state={0: "done", 1: "done", 2: "done", 3: "pending", 4: "pending", 5: "pending"})
+    for n in range(3):
+        arrow(d, (n + 1) * pw - 16, cy, (n + 1) * pw + 12)
+    # Leyenda
+    d.add(Rect(0, 2, CW, 20, rx=3, ry=3, fillColor=GREEN_L, strokeColor=None))
+    d.add(String(CW / 2, 9, "En memoria hay solo unos pocos pétalos a la vez: una flor más grande tarda más, pero no usa más memoria",
+                 fontName="Segoe-SB", fontSize=8, fillColor=GREEN, textAnchor="middle"))
+    return d
+
+
+def zonal_figure():
+    """Estadísticas por polígono: valores del ráster, polígonos y tabla calculada con esos mismos valores."""
+    import math
+    nx, ny, cell = 16, 11, 10.5
+    ox, oy = 0, 12
+    vals = [[round(0.25 + 0.55 * (0.5 + 0.5 * math.sin(i / 3.1 + j / 4.3)) * (0.6 + 0.4 * math.cos(j / 3.7 - i / 7)), 2)
+             for i in range(nx)] for j in range(ny)]
+    shades = ["#F1F7EE", "#D4EAC8", "#B3DBA0", "#8CC878", "#62B055", "#3E8F3B", "#24702E"]
+    d = Drawing(CW, ny * cell + 30)
+    for j in range(ny):
+        for i in range(nx):
+            v = vals[j][i]
+            col = shades[min(6, max(0, int((v - 0.2) / 0.6 * 7)))]
+            d.add(Rect(ox + i * cell, oy + j * cell, cell, cell, fillColor=colors.HexColor(col), strokeColor=colors.white, strokeWidth=0.4))
+    polys = {
+        "A": [(0.6, 0.8), (6.4, 1.2), (5.6, 6.2), (1.2, 5.4)],
+        "B": [(7.4, 4.6), (14.6, 3.2), (15.2, 9.6), (9.0, 10.2)],
+        "C": [(2.2, 6.8), (6.8, 7.2), (5.0, 10.4)],
+    }
+
+    def inside(px, py, poly):
+        c = False
+        for k in range(len(poly)):
+            (x1, y1), (x2, y2) = poly[k], poly[k - 1]
+            if (y1 > py) != (y2 > py) and px < (x2 - x1) * (py - y1) / (y2 - y1) + x1:
+                c = not c
+        return c
+
+    rows = []
+    for name, poly in polys.items():
+        pts = []
+        for p in poly:
+            pts += [ox + p[0] * cell, oy + p[1] * cell]
+        d.add(Polygon(pts, fillColor=None, strokeColor=INK, strokeWidth=1.6))
+        cx = sum(p[0] for p in poly) / len(poly)
+        cy_ = sum(p[1] for p in poly) / len(poly)
+        d.add(Rect(ox + cx * cell - 7, oy + cy_ * cell - 7, 14, 14, rx=7, ry=7, fillColor=colors.white, strokeColor=INK, strokeWidth=0.8))
+        d.add(String(ox + cx * cell, oy + cy_ * cell - 3.5, name, fontName="Segoe-B", fontSize=9, fillColor=INK, textAnchor="middle"))
+        sel = [vals[j][i] for j in range(ny) for i in range(nx) if inside(i + 0.5, j + 0.5, poly)]
+        rows.append((name, len(sel), sum(sel) / len(sel), min(sel), max(sel)))
+    d.add(String(ox, 0, "ráster de NDVI (cada cuadradito es un píxel) y tres potreros", fontName="Segoe-I", fontSize=7.4, fillColor=MUTED))
+    # Flecha y tabla
+    gx = ox + nx * cell
+    arrow(d, gx + 10, oy + ny * cell / 2, gx + 44, GREEN)
+    tx = gx + 56
+    cols = [("Potrero", 0), ("Píxeles", 52), ("Media", 102), ("Mín.", 148), ("Máx.", 190)]
+    ty = oy + ny * cell - 14
+    d.add(Rect(tx - 6, ty - 5, CW - tx + 6, 18, fillColor=GREEN, strokeColor=None))
+    for t, dx in cols:
+        d.add(String(tx + dx, ty, t, fontName="Segoe-B", fontSize=8.4, fillColor=colors.white))
+    for r, (name, n, mean, mn, mx) in enumerate(rows):
+        y = ty - 22 - r * 20
+        if r % 2 == 0:
+            d.add(Rect(tx - 6, y - 6, CW - tx + 6, 20, fillColor=ROW, strokeColor=None))
+        for t, (_, dx) in zip([name, str(n), f"{mean:.2f}", f"{mn:.2f}", f"{mx:.2f}"], cols):
+            d.add(String(tx + dx, y, t.replace(".", ","), fontName="Segoe-SB" if t == name else "Segoe", fontSize=8.6, fillColor=INK))
+    d.add(String(tx - 6, ty - 22 - 3 * 20 - 4, "una fila por polígono (CSV), en una sola pasada", fontName="Segoe-I", fontSize=7.4, fillColor=MUTED))
+    d.add(String(tx - 6, ty - 22 - 3 * 20 - 15, "también: suma y desviación estándar", fontName="Segoe-I", fontSize=7.4, fillColor=MUTED))
+    return d
+
+
+def isolated_figure():
+    """Modo aislado: el trabajador corre en otro proceso; si falla, el programa sigue."""
+    d = Drawing(CW, 120)
+    bw, bh = 150, 62
+    lx, rx_ = 10, CW - 160
+    y = 34
+    d.add(Rect(lx, y, bw, bh, rx=6, ry=6, fillColor=BLUE_L, strokeColor=BLUE, strokeWidth=1))
+    d.add(String(lx + bw / 2, y + 38, "Tu programa", fontName="Segoe-SB", fontSize=10.5, fillColor=BLUE, textAnchor="middle"))
+    d.add(String(lx + bw / 2, y + 23, "Python, QGIS, un servidor…", fontName="Segoe", fontSize=7.8, fillColor=MUTED, textAnchor="middle"))
+    d.add(String(lx + bw / 2, y + 10, "sigue respondiendo", fontName="Segoe", fontSize=7.8, fillColor=MUTED, textAnchor="middle"))
+    d.add(Rect(rx_, y, bw, bh, rx=6, ry=6, fillColor=GREEN_L, strokeColor=GREEN, strokeWidth=1))
+    d.add(String(rx_ + bw / 2, y + 38, "Trabajador FloRast", fontName="Segoe-SB", fontSize=10.5, fillColor=GREEN, textAnchor="middle"))
+    d.add(String(rx_ + bw / 2, y + 23, "proceso aparte, con su", fontName="Segoe", fontSize=7.8, fillColor=MUTED, textAnchor="middle"))
+    d.add(String(rx_ + bw / 2, y + 10, "propio límite de memoria", fontName="Segoe", fontSize=7.8, fillColor=MUTED, textAnchor="middle"))
+    # Mensajes
+    arrow(d, lx + bw + 8, y + 44, rx_ - 8, BLUE)
+    d.add(String(CW / 2, y + 50, "qué calcular", fontName="Segoe", fontSize=8, fillColor=BLUE, textAnchor="middle"))
+    d.add(Line(rx_ - 8, y + 18, lx + bw + 13, y + 18, strokeColor=GREEN, strokeWidth=1.2))
+    d.add(Polygon([lx + bw + 14, y + 22, lx + bw + 8, y + 18, lx + bw + 14, y + 14], fillColor=GREEN, strokeColor=None))
+    d.add(String(CW / 2, y + 5, "avance y resultado", fontName="Segoe", fontSize=8, fillColor=GREEN, textAnchor="middle"))
+    # Rayo sobre el trabajador
+    zx, zy = rx_ + bw - 12, y + bh + 2
+    d.add(Polygon([zx, zy + 22, zx - 9, zy + 6, zx - 2, zy + 7, zx - 7, zy - 6, zx + 7, zy + 11, zx, zy + 10, zx + 5, zy + 22],
+                  fillColor=RED, strokeColor=None))
+    d.add(String(rx_ + bw - 26, y + bh + 12, "si el trabajador falla…", fontName="Segoe-SB", fontSize=8, fillColor=RED, textAnchor="end"))
+    d.add(String(lx, y + bh + 12, "…tu programa sigue abierto y recibe un error claro", fontName="Segoe-SB", fontSize=8, fillColor=BLUE))
+    d.add(String(CW / 2, 6, "Es el “modo aislado”: el cálculo pesado nunca corre dentro de tu programa",
+                 fontName="Segoe-I", fontSize=7.6, fillColor=MUTED, textAnchor="middle"))
+    return d
+
+
+def stats_col(items):
+    """Cifras grandes en columna: [(cifra, texto)]."""
+    rows = [[Paragraph(big, ParagraphStyle("bigc", fontName="Segoe-SB", fontSize=19, leading=22, textColor=GREEN)),
+             Paragraph(small, ParagraphStyle("smallc", fontName="Segoe", fontSize=8.5, leading=11, textColor=MUTED))]
+            for big, small in items]
+    t = Table(rows, colWidths=[0.2 * CW, 0.3 * CW])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, -2), 0.4, RULE),
+                           ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                           ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+    return t
 
 
 def aspect_cards(items):
@@ -278,24 +533,29 @@ def on_cover(c, doc):
     c.saveState()
     c.setFillColor(GREEN)
     c.rect(0, H - 118 * mm, W, 118 * mm, stroke=0, fill=1)
-    # Grilla decorativa (bloques)
-    c.setStrokeColor(colors.HexColor("#3F9670"))
-    c.setLineWidth(0.6)
-    s = 9 * mm
-    x0 = W - 82 * mm
-    for i in range(9):
-        for j in range(8):
-            shade = (i * 7 + j * 3) % 5
-            c.setFillColor(colors.HexColor(["#2E7D5B", "#358A65", "#3F9670", "#4AA37B", "#5BB089"][shade]))
-            c.rect(x0 + i * s, H - 112 * mm + j * s, s - 1.2, s - 1.2, stroke=0, fill=1)
+    # Flor de píxeles: un pétalo ya procesado (verde claro) y otro saliendo
+    s = 2.7 * mm
+    fx, fy = W - 50 * mm, H - 60 * mm
+    for i, j, kind, k in flower_cells():
+        if kind == "c":
+            col = "#E0A526"
+        elif k == 0:
+            col = "#A8DCC0"
+        else:
+            col = ["#F3C1D3", "#E99DB9"][k % 2]
+        dy = 1.2 * s if k == 0 and kind == "p" else 0
+        c.setFillColor(colors.HexColor(col))
+        c.rect(fx + i * s - s / 2 + 0.6, fy + j * s - s / 2 + 0.6 + dy, s - 1.2, s - 1.2, stroke=0, fill=1)
     c.setFillColor(colors.white)
     c.setFont("Segoe-SB", 40)
     c.drawString(M, H - 52 * mm, "FloRast")
     c.setFont("Segoe-L", 17)
     c.drawString(M, H - 66 * mm, "Qué es, por qué conviene")
     c.drawString(M, H - 75 * mm, "y para qué sirve (frente a GDAL)")
+    c.setFont("Segoe-SB", 11)
+    c.drawString(M, H - 92 * mm, "Felipe Flores  ·  fundador y desarrollador")
     c.setFont("Segoe", 9.5)
-    c.drawString(M, H - 100 * mm, "Documento explicativo  ·  versión 0.0.1  ·  15 de diciembre de 2026")
+    c.drawString(M, H - 104 * mm, "Documento explicativo  ·  versión 0.0.1  ·  15 de diciembre de 2026")
     c.restoreState()
 
 
@@ -332,14 +592,23 @@ S.append(PageBreak())
 
 # ---------------------------------------------------------------- 1. Palabras simples
 S.append(P("1  ·  FloRast en palabras simples", "h1"))
+S.append(P("De dónde viene el nombre", "h2"))
 S.append(P(
-    "Una imagen satelital es como un libro enorme. La forma habitual de procesarla es <b>fotocopiar el libro "
-    "entero</b> sobre la mesa y después trabajar: si el libro no cabe en la mesa, todo se cae (el programa se "
-    "cierra o el computador se pone muy lento). FloRast lee <b>una página a la vez</b>: la procesa, guarda el "
-    "resultado y la suelta. Antes de empezar, el usuario dice cuánta mesa hay, por ejemplo 256 MB, y FloRast "
-    "<b>nunca usa más que eso</b>, sea la imagen chica o del tamaño de una región entera."))
+    "<b>FloRast</b> junta dos palabras: <b>Flor</b> y <b>Rast</b>, de <i>ráster</i>, que es una imagen hecha de "
+    "píxeles (cuadraditos con un valor cada uno). La idea es que una imagen se trata como una flor: se le sacan "
+    "los pétalos uno por uno y cada pétalo se procesa por separado."))
+S.append(name_figure())
+S.append(P("Pétalo por pétalo", "h2"))
+S.append(P(
+    "La forma habitual de procesar una imagen satelital es ponerla <b>entera</b> sobre la mesa (la memoria del "
+    "computador) y después trabajar: si no cabe, todo se cae (el programa se cierra o el computador se pone muy "
+    "lento). FloRast la deshoja: saca <b>un pétalo a la vez</b> (un bloque de 512 × 512 píxeles), lo procesa, "
+    "guarda el resultado y lo suelta. Antes de empezar, el usuario dice cuánta mesa hay, por ejemplo 256 MB, y "
+    "FloRast <b>nunca usa más que eso</b>, sea la imagen chica o del tamaño de una región entera."))
 S.append(Spacer(1, 2 * mm))
-S.append(books())
+S.append(petal_process())
+S.append(Spacer(1, 4 * mm))
+S.append(KeepTogether([P("La diferencia en la memoria", "h2"), books()]))
 S.append(Spacer(1, 3 * mm))
 S.append(P("Qué hace hoy, paso a paso", "h2"))
 S += bullets([
@@ -352,7 +621,7 @@ S += bullets([
     "<b>Calcula estadísticas por polígono</b>: media, mínimo, máximo, desviación… del NDVI de cada potrero. <i>(Nuevo.)</i>",
 ])
 S.append(Spacer(1, 2 * mm))
-S.append(pipeline())
+S.append(KeepTogether([P("Todo el flujo, en una sola llamada", "h2"), pipeline()]))
 
 # ---------------------------------------------------------------- 2. En qué es mejor
 S.append(PageBreak())
@@ -406,6 +675,7 @@ S.append(table([
     ["Complementos de QGIS", "Cálculo pesado sin arriesgar la sesión del usuario", "Modo aislado: el motor corre en otro proceso"],
     ["Servidores y notebooks en la nube", "Procesar sin instalar GDAL", "pip install de un paquete sin dependencias de C"],
 ], (0.22, 0.38, 0.40)))
+S.append(KeepTogether([P("Estadísticas por polígono, en un dibujo", "h2"), zonal_figure()]))
 S.append(Spacer(1, 4 * mm))
 ex = """import florast
 
@@ -426,6 +696,72 @@ S.append(KeepTogether([ex_t, Spacer(1, 2 * mm), P(
     "capa del predio como región) y <b>FloRast → Estadísticas zonales (memoria acotada)</b>, que entrega una copia "
     "de la capa de potreros con los campos _count, _sum, _mean, _min, _max y _stdev.", "note")]))
 
+# ---------------------------------------------------------------- 3 bis. Probado en grande
+S.append(PageBreak())
+S.append(P("Probado en grande", "h1"))
+S.append(P("Media Región de O'Higgins en 38 minutos, con 1 GB", "h2"))
+mapa = Image(IMG + "/ndvi_ohiggins_oeste.png", width=0.44 * CW, height=0.44 * CW * 1078 / 946)
+facts = [
+    P("Mediana del NDVI del verano 2025-26 sin nubes, leída desde la nube y calculada en un portátil "
+      "de 8 GB.", "body"),
+    stats_col([("102 Mpx", "91 × 105 km a 10 m"), ("38,5 min", "de principio a fin"),
+               ("911 MB", "memoria real usada, con límite de 1 GB")]),
+    Spacer(1, 3 * mm),
+    P("146 escenas Sentinel-2 de 20 días, en dos zonas UTM distintas, juntadas en una sola grilla. "
+      "Una zona de esta salida que ya se había comparado contra GDAL dio la misma máscara y el "
+      "<b>99,998 %</b> de los píxeles idénticos.", "cell"),
+    Spacer(1, 2 * mm),
+    P("Verde: vegetación activa. Café: agua (el mar a la izquierda, el embalse Rapel arriba) y "
+      "suelo desnudo.", "note"),
+]
+lay = Table([[mapa, facts]], colWidths=[0.47 * CW, 0.53 * CW])
+lay.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                         ("RIGHTPADDING", (1, 0), (1, 0), 0), ("LEFTPADDING", (1, 0), (1, 0), 8)]))
+S.append(lay)
+S.append(P("Tú eliges memoria y velocidad: tres perfiles o números exactos", "h2"))
+speed = """import florast
+
+motor = florast.Engine(profile="ahorro")        # 256 MB y 2 núcleos: deja el equipo libre, más lento
+motor = florast.Engine(profile="equilibrado")   # por defecto: la mitad de la RAM disponible
+motor = florast.Engine(profile="rapido")        # más memoria para no descargar dos veces lo mismo
+
+motor = florast.Engine(memory_mib=1024, threads=4)   # o números exactos
+
+florast.composite(bbox=..., datetime=..., output="ndvi.tif", engine=motor).result()"""
+sp = Table([[Preformatted(speed, ss["code"])]], colWidths=[CW])
+sp.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), GREEN_L), ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+S.append(sp)
+S.append(Spacer(1, 2 * mm))
+S.append(table([
+    ["Misma zona (2094 × 1077 px, 46 escenas)", "Memoria", "Descargado", "Tiempo", "Resultado"],
+    ["Con poca memoria", "512 MB", "2,5 GB", "117 s", "idéntico"],
+    ["Con más memoria", "1 GB", "0,6 GB", "64 s", "idéntico"],
+], (0.40, 0.14, 0.16, 0.12, 0.18)))
+S.append(P("Con más memoria, FloRast guarda más pedazos de imagen y no los descarga dos veces. Con poca, "
+           "tarda más, pero nunca se pasa del límite.", "note"))
+
+# ---------------------------------------------------------------- 3 ter. Dron
+S.append(PageBreak())
+S.append(P("También con fotos de dron", "h2"))
+S.append(P("FloRast lee ortomosaicos de dron (GeoTIFF con compresión JPEG, el formato de OpenAerialMap). "
+           "Prueba: un cañaveral de 99 millones de píxeles a 9,4 cm, dividido en parcelas de 100 × 100 m."))
+dron = Image(IMG + "/dron_parcelas.png", width=CW, height=CW * 591 / 1400)
+S.append(KeepTogether([dron, Spacer(1, 1.5 * mm), P(
+    "Cada parcela coloreada por su verdor (verde = más vegetación, rojo = suelo y caminos), calculado con "
+    "las estadísticas por polígono de FloRast. Imagen: “FAZENDA_CANAVIAL_UBERABA_2026_09_09”, GJS Consultoria "
+    "e Projetos, vía OpenAerialMap, licencia CC-BY 4.0.", "note")]))
+S.append(table([
+    ["105 parcelas, 3 bandas", "FloRast", "GDAL + NumPy"],
+    ["Tiempo", "<b>1,4 s</b>", "8,4 s"],
+    ["Memoria", "<b>límite de 128 MB</b>", "≈ 1 GB (imagen completa en memoria)"],
+    ["Píxeles por parcela", "idénticos en las 105", "—"],
+    ["Media por parcela", "diferencia máxima 0,24 %", "—"],
+], (0.34, 0.33, 0.33)))
+S.append(P("La pequeña diferencia viene de la compresión JPEG: cada programa la descomprime con redondeos "
+           "un poco distintos (el 92,5 % de los valores sale idéntico y el resto difiere en 1 a 4 de 255). "
+           "Una corrida, como orientación.", "note"))
+
 # ---------------------------------------------------------------- 4. Cuándo no
 S.append(P("4  ·  Cuándo no conviene (todavía)", "h1"))
 S += bullets([
@@ -437,18 +773,19 @@ S += bullets([
     "Desde Python y QGIS solo están la composición y las estadísticas por polígono; otras operaciones (pendiente, "
     "reclasificación, álgebra sobre rásters locales) existen solo en la API de Rust.",
     "Con un límite de memoria muy chico es lento a propósito: espera a que se libere memoria.",
+    "Ortomosaicos de dron: solo GeoTIFF teselado (los guardados por franjas, de algunas exportaciones de "
+    "Pix4D o Metashape, todavía no).",
     "Solo probado en Windows y todavía sin paquetes publicados.",
 ])
 
 # ---------------------------------------------------------------- 5. Técnico: qué es cada uno + memoria
-S.append(PageBreak())
 S.append(P("5  ·  Comparación técnica con GDAL", "h1"))
 S.append(P("5.1  Qué es cada uno", "h2"))
 S.append(compare_table([
     ["", "GDAL", "FloRast"],
     ["Qué es", "Biblioteca general para leer, escribir y transformar datos geoespaciales",
      "Motor para un flujo concreto: STAC → COG en la nube → reproyección y mosaico → cálculo por bloques → COG, más polígonos"],
-    ["Formatos ráster", "138 controladores (GDAL 3.13.3, medido en QGIS 4.4)", "Lee GeoTIFF/COG (Deflate, LZW, ZSTD); escribe COG"],
+    ["Formatos ráster", "138 controladores (GDAL 3.13.3, medido en QGIS 4.4)", "Lee GeoTIFF/COG teselado (Deflate, LZW, ZSTD, JPEG); escribe COG"],
     ["Formatos vectoriales", "Decenas (OGR): GeoPackage, shapefile, GeoJSON…", "GeoJSON (lon/lat o con código EPSG)"],
     ["Lenguaje", "C y C++, con muchas dependencias de C (PROJ, libtiff, curl…)", "Rust, sin dependencias de C obligatorias"],
     ["Madurez", "Décadas de uso; base de QGIS, ArcGIS, R y el Python geoespacial", "Versión 0.0.1, en desarrollo"],
@@ -473,13 +810,14 @@ S.append(KeepTogether([
 ]))
 
 # ---------------------------------------------------------------- 6. Estabilidad
-S.append(PageBreak())
 S.append(P("5.3  Estabilidad dentro de QGIS", "h2"))
 S.append(box([P(
     "<b>Para ser justos con GDAL:</b> las herramientas de GDAL del Processing Toolbox ya corren en un proceso "
     "separado (gdalwarp, gdal_translate… como programas externos). Si una se cae, QGIS sigue funcionando. Las "
     "diferencias aparecen en los flujos de varios pasos y en los scripts de Python, que corren dentro de QGIS.",
     "box")], bg=BLUE_L, edge=BLUE))
+S.append(Spacer(1, 3 * mm))
+S.append(isolated_figure())
 S.append(Spacer(1, 3 * mm))
 S.append(table([
     ["Prueba en QGIS 4.4 (con el mapa moviéndose y clics simulados)", "Resultado", "Criterio"],
@@ -502,10 +840,14 @@ S.append(table([
      "<b>294/294 polígonos válidos idénticos</b>. El único distinto es un polígono autointersectado (inválido): ahí "
      "QGIS y GDAL difieren, y FloRast coincide con GDAL"],
     ["Recorte por polígono en una composición real", "Máscara idéntica a gdal_rasterize; píxeles de adentro idénticos a la versión sin recorte"],
+    ["Media Región de O'Higgins (102 Mpx): zona ya comparada contra GDAL, recortada de la salida",
+     "Máscara idéntica; <b>99,998 %</b> de píxeles idénticos (5 difieren en ≤ 0,00014 de NDVI)"],
+    ["Ortomosaico de dron con JPEG frente a GDAL (154 millones de valores)",
+     "92,5 % idénticos, 97,9 % con diferencia ≤ 1 (de 0 a 255); máxima 4. JPEG pierde información y cada "
+     "decodificador redondea distinto"],
 ], (0.42, 0.58)))
 
 # ---------------------------------------------------------------- 7. Cuándo usar
-S.append(PageBreak())
 S.append(P("6  ·  Cuándo usar cada uno", "h1"))
 when = [
     ["Necesito…", "Usar"],
@@ -542,7 +884,8 @@ S.append(table([
     ["docs/BENCHMARKS.md", "Mediciones de rendimiento"],
 ], (0.35, 0.65)))
 S.append(Spacer(1, 3 * mm))
-S.append(P("Repositorio: github.com/Felipe-Flores-creator/FloRast", "note"))
+S.append(P("Autor: Felipe Flores, fundador y desarrollador. Contacto, soporte y aportes voluntarios: "
+           "felipe.ignacio.geo@gmail.com. Licencia: ver el archivo LICENSE.", "note"))
 
 doc.build(S)
 print("ok", OUT)

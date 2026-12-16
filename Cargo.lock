@@ -400,6 +400,7 @@ dependencies = [
  "flate2",
  "florast-core",
  "futures",
+ "jpeg-decoder",
  "ndarray",
  "object_store",
  "reqwest",

@@ -16,7 +16,7 @@ use async_tiff::decoder::DecoderRegistry;
 use async_tiff::metadata::TiffMetadataReader;
 use async_tiff::metadata::cache::ReadaheadMetadataCache;
 use async_tiff::reader::ObjectReader;
-use async_tiff::tags::{PlanarConfiguration, SampleFormat};
+use async_tiff::tags::{PhotometricInterpretation, PlanarConfiguration, SampleFormat};
 use async_tiff::{TIFF, Tile, TypedArray};
 use florast_core::panic::panic_message;
 use florast_core::{
@@ -215,6 +215,19 @@ impl CogSource {
         if w == 0 || h == 0 {
             return Err(corrupt("dimensiones cero".into()));
         }
+        let compression = d.compression();
+        if !crate::decode::is_supported(compression) {
+            return Err(FloRastError::Unsupported {
+                what: format!("compresión {compression:?} en '{}'", loc.url),
+                suggestion: "FloRast lee GeoTIFF sin compresión o con Deflate, LZW, ZSTD o \
+                             JPEG. Convierta el archivo, p. ej. `gdal_translate -co COMPRESS=DEFLATE`."
+                    .into(),
+            });
+        }
+        let jpeg = compression == async_tiff::tags::Compression::ModernJPEG;
+        if !jpeg && d.photometric_interpretation() == PhotometricInterpretation::YCbCr {
+            return Err(unsupported("colores YCbCr sin compresión JPEG".into()));
+        }
         let samples = usize::from(d.samples_per_pixel());
         if samples == 0 {
             return Err(corrupt("cero muestras por píxel".into()));
@@ -233,6 +246,11 @@ impl CogSource {
         }
         let dtype = dtype_of(bits0, fmt0)
             .ok_or_else(|| unsupported(format!("tipo de dato {fmt0:?} de {bits0} bits")))?;
+        if jpeg && dtype != DType::U8 {
+            return Err(unsupported(format!(
+                "JPEG de {bits0} bits (solo se lee JPEG de 8 bits)"
+            )));
+        }
         // Una tesela declarada absurda (cabecera corrupta) se rechaza antes de
         // que ninguna capa intente reservar su tamaño.
         let tile_bytes = (tw as u64)

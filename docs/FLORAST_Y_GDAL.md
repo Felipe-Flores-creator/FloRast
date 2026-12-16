@@ -14,12 +14,16 @@ Windows 11 con QGIS 4.4.0 (GDAL 3.13.3).
 **Qué es.** FloRast es un programa (un "motor") que procesa imágenes satelitales grandes. Se usa
 desde Python o desde QGIS, como un algoritmo más del Processing Toolbox.
 
-**La idea central: trabajar por pedazos.** Una imagen satelital es como un libro enorme. La forma
-habitual de procesarla es fotocopiar el libro entero sobre la mesa y después trabajar; si el libro
-no cabe en la mesa, todo se cae (el programa se cierra o el computador se pone lento). FloRast lee
-**una página a la vez** (bloques de 512 × 512 píxeles), la procesa, guarda el resultado y suelta la
-página. Antes de empezar, el usuario dice cuánta mesa hay (por ejemplo, 256 MB) y FloRast **nunca
-usa más que eso**, sea la imagen chica o del tamaño de una región entera.
+**De dónde viene el nombre.** FloRast junta dos palabras: **Flor** y **Rast**, de *ráster* (una
+imagen hecha de píxeles, cuadraditos con un valor cada uno). La idea es que una imagen se trata como
+una flor a la que se le sacan los pétalos uno por uno, y cada pétalo se procesa por separado.
+
+**La idea central: pétalo por pétalo.** La forma habitual de procesar una imagen satelital es
+ponerla entera sobre la mesa (la memoria del computador) y después trabajar; si no cabe, todo se cae
+(el programa se cierra o el computador se pone lento). FloRast la deshoja: saca **un pétalo a la
+vez** (un bloque de 512 × 512 píxeles), lo procesa, guarda el resultado y lo suelta. Antes de
+empezar, el usuario dice cuánta mesa hay (por ejemplo, 256 MB) y FloRast **nunca usa más que eso**,
+sea la imagen chica o del tamaño de una región entera.
 
 **Qué hace hoy:**
 
@@ -80,6 +84,35 @@ florast.zonal_stats("ndvi_verano.tif", "potreros.geojson", "ndvi_por_potrero.csv
 
 En QGIS: **FloRast → Composición temporal** (con la capa del predio como región) y luego
 **FloRast → Estadísticas zonales (memoria acotada)**.
+
+### Probado en grande: media Región de O'Higgins en 38 minutos con 1 GB
+
+La mediana del NDVI del verano 2025-26 sobre la **mitad oeste de la Región de O'Higgins**
+(91 × 105 km, **102 millones de píxeles**, 146 escenas Sentinel-2, dos zonas UTM), leída desde la
+nube, tardó **38,5 minutos** en un portátil, con un límite de 1 GB: el uso real de memoria llegó a
+911 MB y nunca pasó del límite. Una zona de esa salida que ya se había comparado contra GDAL dio la
+misma máscara y el 99,998 % de los píxeles idénticos.
+
+### Ortomosaicos de dron
+
+FloRast lee ortomosaicos de dron guardados como GeoTIFF teselado con compresión JPEG, el formato
+habitual en OpenAerialMap. Probado con un cañaveral en Uberaba, Brasil (99 millones de píxeles a
+9,4 cm, CC-BY 4.0, GJS Consultoria e Projetos): estadísticas de 105 parcelas de 100 × 100 m en
+**1,4 s con 128 MB**; el mismo cálculo con GDAL + NumPy tardó 8,4 s y cargó ≈ 1 GB. El conteo de
+píxeles por parcela es idéntico; la media difiere a lo más 0,24 %, porque cada programa descomprime
+JPEG con redondeos un poco distintos (el 92,5 % de los valores sale idéntico).
+
+### Tú eliges memoria y velocidad
+
+```python
+motor = florast.Engine(profile="ahorro")       # 256 MB y 2 núcleos: deja el equipo libre
+motor = florast.Engine(profile="equilibrado")  # por defecto
+motor = florast.Engine(profile="rapido")       # más memoria para no descargar dos veces lo mismo
+motor = florast.Engine(memory_mib=1024, threads=4)   # o números exactos
+```
+
+Más memoria significa menos descargas repetidas y menos tiempo. Medido en la misma zona: con
+512 MB tardó 117 s y bajó 2,5 GB; con 1 GB, 64 s y 0,6 GB, con el mismo resultado píxel a píxel.
 
 ## 4. Cuándo no conviene (todavía)
 
@@ -144,7 +177,7 @@ espectral (Sentinel-2)**.
 | | GDAL | FloRast |
 |---|---|---|
 | Qué es | Biblioteca general de lectura, escritura y transformación de datos geoespaciales | Motor para un flujo concreto: STAC → COG en la nube → reproyección y mosaico → cálculo por bloques → COG |
-| Formatos ráster | 138 controladores en GDAL 3.13.3 (medido en la instalación de QGIS 4.4) | Lee GeoTIFF/COG con Deflate, LZW y ZSTD; escribe COG |
+| Formatos ráster | 138 controladores en GDAL 3.13.3 (medido en la instalación de QGIS 4.4) | Lee GeoTIFF/COG teselado con Deflate, LZW, ZSTD y JPEG; escribe COG |
 | Lenguaje | C y C++, con muchas dependencias de C (PROJ, libtiff, curl…) | Rust, sin dependencias de C obligatorias |
 | Madurez | Décadas de uso; base de QGIS, ArcGIS, R, Python geoespacial | Versión 0.0.1, en desarrollo |
 | Búsqueda STAC | Sí: controladores `STACIT` y `STACTA` (presentes en GDAL 3.13.3) | Sí, propia y mínima (búsqueda paginada, con reintentos) |
@@ -231,8 +264,10 @@ midió hasta ahora (`BENCHMARKS.md`):
   6,5 s con 15 hilos. El 76 % del tiempo es comprimir la salida.
 - Con presupuestos de memoria muy chicos, FloRast es **lento a propósito**: en la región mediana
   con 256 MiB tardó 21 minutos, y 1 188 s de ellos fueron esperas para no pasarse de memoria.
-  odc-stac hizo lo mismo en 148 s, pero sin límite de memoria. No es una comparación justa, y
-  mejorar ese caso es trabajo pendiente.
+  odc-stac hizo lo mismo en 148 s, pero sin límite de memoria. No es una comparación justa.
+- Con más memoria la caché evita descargar dos veces la misma tesela: en una zona de 2094×1077 px,
+  de 117 s y 2,5 GB (512 MiB) a 64 s y 0,6 GB (1 GiB). La mitad oeste de O'Higgins (102 Mpx) tardó
+  38,5 min con 1 GiB.
 
 ### 6.6 Polígonos: recorte y estadísticas zonales
 
@@ -273,6 +308,9 @@ cualquier otro ráster.
 - Dos algoritmos en QGIS (composición temporal y estadísticas zonales). Faltan el índice sobre
   capas locales y el mosaico.
 - Polígonos solo en GeoJSON; sin mediana ni percentiles por polígono.
+- Ortomosaicos: solo GeoTIFF teselado (los guardados por franjas, habituales en algunas
+  exportaciones de Pix4D o Metashape, todavía no); JPEG da diferencias de redondeo con GDAL
+  (≤ 4 de 255, 92,5 % idéntico).
 - Si una tesela no se puede leer después de todos los reintentos, el trabajo falla con un error
   claro en vez de omitir esa escena.
 - Solo se probó en Windows. Todavía no hay paquetes publicados (PyPI, repositorio de complementos

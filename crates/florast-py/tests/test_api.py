@@ -98,6 +98,18 @@ class Api(unittest.TestCase):
         self.assertEqual(e.memory_used, 0)
         self.assertIn("Engine", repr(e))
 
+    def test_profiles(self):
+        a = florast.Engine(profile="ahorro")
+        self.assertEqual((a.profile, a.memory_limit, a.threads), ("ahorro", 256 << 20, 2))
+        r = florast.Engine(profile="Rápido")
+        self.assertEqual(r.profile, "rapido")
+        self.assertEqual(florast.Engine().profile, "equilibrado")
+        # Lo explícito manda sobre el perfil.
+        m = florast.Engine(profile="ahorro", memory_mib=128, threads=3)
+        self.assertEqual((m.memory_limit, m.threads), (128 << 20, 3))
+        with self.assertRaises(ValueError):
+            florast.Engine(profile="turbo")
+
 
 class Cancellation(unittest.TestCase):
     def test_cancel_at_random_times(self):

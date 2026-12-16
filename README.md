@@ -48,9 +48,27 @@ job.result()
 filas = florast.read_zonal_csv("ndvi_por_potrero.csv")
 ```
 
-El ráster puede ser local o una URL `http(s)://`. Los polígonos van en GeoJSON (lon/lat o con
+El ráster puede ser local o una URL `http(s)://` (GeoTIFF teselado sin compresión, Deflate, LZW,
+ZSTD o JPEG, como los ortomosaicos de dron). Los polígonos van en GeoJSON (lon/lat o con
 código EPSG). Mismo resultado que `gdal_rasterize` + NumPy y que las estadísticas zonales de QGIS
 (ver `docs/STABILITY.md`).
+
+### Elegir memoria y velocidad
+
+```python
+motor = florast.Engine(profile="ahorro")       # 256 MB y 2 núcleos: deja el equipo libre, más lento
+motor = florast.Engine(profile="equilibrado")  # por defecto: la mitad de la RAM disponible
+motor = florast.Engine(profile="rapido")       # más memoria para la caché: menos descargas repetidas
+
+# O con números exactos (mandan sobre el perfil):
+motor = florast.Engine(memory_mib=1024, threads=4, cache_fraction=0.5)
+
+job = florast.composite(bbox=..., datetime=..., output="ndvi.tif", engine=motor)
+print(motor.memory_peak, motor.cache_stats)    # pico de memoria y lecturas de teselas
+```
+
+Con más memoria se descarga menos y se termina antes (medido: 512 MiB → 1 GiB, de 117 s a 64 s y
+4 veces menos datos; ver `docs/BENCHMARKS.md`).
 
 ## Uso desde QGIS
 

@@ -9,6 +9,60 @@ lógicos**), 7,7 GB de RAM, SSD de portátil, rustc 1.100.1 (MSVC), perfil `rele
 la temperatura y la energía hacen variar los tiempos; por eso se informa la mediana de 3 corridas
 con su mínimo y máximo.
 
+## Lecturas repetidas y región grande — 2026-12-15
+
+Informativo, una corrida cada uno, con red real (Earth Search). Comando:
+`cargo run --release -p florast-bench --bin emblematic -- <salida.tif> <MiB> <oeste> <sur> <este> <norte> --cache <fracción> --order rows|strips`.
+"Veces por tesela" = teselas leídas / teselas distintas (contadores nuevos de la caché,
+`Engine.cache_stats` en Python): 1,0 significa que ninguna tesela se descargó dos veces.
+
+### Zona de prueba (−71,80, −34,60, −71,575, −34,508): 2094×1077 px, 46 escenas, 20 días
+
+| Corrida | Memoria | Caché | Orden de bloques | Leído | Tiempo | Veces por tesela |
+|---|---|---|---|---|---|---|
+| A (como antes) | 512 MiB | 25 % | fila por fila | 2 513 MiB | 117 s | 4,04 |
+| B | 512 MiB | 25 % | por franjas | 2 349 MiB | 114 s | 3,76 |
+| C | 512 MiB | 50 % | por franjas | 1 634 MiB | 94 s | 2,26 |
+| D | 1 GiB | 50 % | por franjas | 633 MiB | 64 s | **1,02** |
+| E | 1 GiB | 50 % | fila por fila | 654 MiB | 63 s | 1,04 |
+
+Las cinco salidas son **idénticas píxel a píxel**. Lo que decide es cuántas teselas caben en la
+caché: con 1 GiB y la mitad para caché, cada tesela se descarga una vez. En esta zona (3 filas de
+bloques) el orden por franjas casi no cambia nada; ayuda cuando la región es ancha, porque el
+orden fila por fila necesita guardar las teselas de una fila completa de bloques.
+
+### Mitad oeste de O'Higgins (−72,1, −34,9, −71,1, −33,95): la prueba grande
+
+| | |
+|---|---|
+| Grilla | 9463×10776 px a 10 m (**102 Mpx**), EPSG:32719, cruza las zonas UTM 18 y 19 |
+| Datos | 146 escenas Sentinel-2 L2A, 20 días con datos (2025-12-01 → 2026-02-28) |
+| Memoria | límite 1 GiB (caché 50 %); pico reservado 1 024 MiB; **pico real del heap 911 MiB** |
+| Tiempo | **38,5 min** (2 312 s) |
+| Leído | 37,4 GiB en 36 106 pedidos (≈ 16 MiB/s); 2,83 lecturas por tesela |
+| Salida | COG Float32 de 355 MB; 418 bloques |
+| Verificación | la subregión de diagnóstico (566×461 px, ya comparada contra GDAL + NumPy) recortada de esta salida: máscara idéntica, 99,998 % de píxeles idénticos (5 difieren en ≤ 1,4·10⁻⁴ de NDVI) |
+
+Con regiones grandes, cada bloque usa más escenas (teselas MGRS que se solapan) y 512 MiB de caché
+no alcanzan para que ninguna tesela se repita: 2,83 lecturas por tesela. El 97 % del tiempo de los
+bloques fue espera de memoria: con más memoria iría más rápido (no se probó más de 1 GiB: el equipo
+tenía 2 GiB libres).
+
+## Ortomosaico de dron (JPEG) — 2026-12-15
+
+Ortomosaico público de OpenAerialMap: "FAZENDA_CANAVIAL_UBERABA_2026_09_09" (GJS Consultoria e
+Projetos, CC-BY 4.0; DJI FC3170), 15308×6461 px RGB a 9,4 cm, EPSG:31982, COG con JPEG YCbCr
+(calidad 75), 24 MB. 105 parcelas de 100×100 m. Una corrida, archivo local en la caché del sistema.
+
+| | FloRast (`zonal_stats`, 3 bandas) | GDAL 3.9.2 + NumPy |
+|---|---|---|
+| Tiempo | 1,4 s | 8,4 s |
+| Memoria | límite 128 MiB (pico reservado 128 MiB) | arreglos completos: ≈ 1 GiB |
+| Conteo por parcela | idéntico en las 105 | — |
+| Media por parcela | diferencia máx. 0,14 (de 0–255), 0,24 % relativa | — |
+
+La diferencia viene solo de descomprimir JPEG (ver `STABILITY.md`).
+
 ## Fase 4 — 2026-12-13
 
 Informativo, una corrida cada uno; los tiempos dependen de la red (5–15 MiB/s en estas corridas).

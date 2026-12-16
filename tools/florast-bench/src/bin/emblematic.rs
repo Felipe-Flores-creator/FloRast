@@ -2,7 +2,7 @@
 //! Sentinel-2 L2A de Earth Search, en una grilla UTM a 10 m que puede cruzar
 //! zonas UTM, bajo un presupuesto de memoria.
 //!
-//! `emblematic <salida.tif> <presupuesto_MiB> <oeste> <sur> <este> <norte> [--datetime I] [--zone Z] [--max-cloud P] [--threads N] [--tile N]`
+//! `emblematic <salida.tif> <presupuesto_MiB> <oeste> <sur> <este> <norte> [--datetime I] [--zone Z] [--max-cloud P] [--threads N] [--tile N] [--cache F] [--order rows|strips]`
 //!
 //! El flujo está en `florast_stac::composite` (el mismo que usan los bindings
 //! de Python): búsqueda STAC → ítems agrupados por día solar → por día y banda, un
@@ -48,6 +48,8 @@ struct Args {
     max_cloud: Option<f64>,
     threads: Option<usize>,
     tile: usize,
+    cache: f64,
+    rows: bool,
 }
 
 fn args() -> Res<Args> {
@@ -64,6 +66,8 @@ fn args() -> Res<Args> {
         max_cloud: None,
         threads: None,
         tile: 512,
+        cache: 0.25,
+        rows: false,
     };
     let mut it = rest.iter();
     while let Some(k) = it.next() {
@@ -74,6 +78,8 @@ fn args() -> Res<Args> {
             "--max-cloud" => r.max_cloud = Some(v.parse()?),
             "--threads" => r.threads = Some(v.parse()?),
             "--tile" => r.tile = v.parse()?,
+            "--cache" => r.cache = v.parse()?,
+            "--order" => r.rows = v == "rows",
             o => return Err(format!("opción desconocida: {o}").into()),
         }
     }
@@ -86,6 +92,8 @@ fn run() -> Res<()> {
     let engine = Engine::new(EngineOptions {
         memory: MemoryLimit::Bytes(a.budget_mib * 1024 * 1024),
         compute_threads: a.threads,
+        cache_fraction: a.cache,
+        strip_order: !a.rows,
         ..Default::default()
     })?;
     let mut req = Composite::new(a.bbox, &a.datetime, &a.out);
@@ -147,6 +155,13 @@ fn run() -> Res<()> {
         a.budget_mib,
         mib(engine.memory_budget().peak()),
         mib(ALLOC.peak())
+    );
+    let cs = engine.tile_cache().stats();
+    println!(
+        "caché: {} teselas leídas, {} distintas: cada tesela se leyó {:.2} veces en promedio",
+        cs.loads,
+        cs.distinct,
+        cs.loads as f64 / cs.distinct.max(1) as f64
     );
     println!("etapas: {:?}", r.stages);
     println!(

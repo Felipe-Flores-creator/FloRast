@@ -14,13 +14,29 @@ use async_tiff::error::{AsyncTiffError, AsyncTiffResult};
 use async_tiff::tags::{Compression, PhotometricInterpretation};
 use bytes::Bytes;
 
-/// Algoritmos soportados en la Fase 0.
+/// Algoritmos soportados.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Codec {
     None,
     Deflate,
     Lzw,
     Zstd,
+    /// JPEG de 8 bits (ortomosaicos de dron y fotos aéreas). Los colores
+    /// YCbCr se entregan convertidos a RGB, como hace GDAL por defecto.
+    Jpeg,
+}
+
+/// Compresiones que FloRast sabe leer (para avisar al abrir el archivo).
+pub fn is_supported(c: Compression) -> bool {
+    matches!(
+        c,
+        Compression::None
+            | Compression::Deflate
+            | Compression::OldDeflate
+            | Compression::LZW
+            | Compression::ZSTD
+            | Compression::ModernJPEG
+    )
 }
 
 /// Decodificador acotado para una IFD concreta.
@@ -43,6 +59,7 @@ pub fn bounded_registry(tile_width: u32, tile_height: u32) -> DecoderRegistry {
         (Compression::OldDeflate, Codec::Deflate),
         (Compression::LZW, Codec::Lzw),
         (Compression::ZSTD, Codec::Zstd),
+        (Compression::ModernJPEG, Codec::Jpeg),
     ] {
         map.insert(compression, Box::new(BoundedDecoder { codec, tile_pixels }));
     }
@@ -148,8 +165,8 @@ impl Decoder for BoundedDecoder {
     fn decode_tile(
         &self,
         buffer: Bytes,
-        _photometric_interpretation: PhotometricInterpretation,
-        _jpeg_tables: Option<&[u8]>,
+        photometric_interpretation: PhotometricInterpretation,
+        jpeg_tables: Option<&[u8]>,
         samples_per_pixel: u16,
         bits_per_sample: u16,
         _lerc_parameters: Option<&[u32]>,
@@ -179,8 +196,48 @@ impl Decoder for BoundedDecoder {
                     .map_err(|e| general(format!("datos ZSTD corruptos: {e}")))?;
                 read_bounded(stream, max)
             }
+            Codec::Jpeg => decode_jpeg(&buffer, photometric_interpretation, jpeg_tables, max),
         }
     }
+}
+
+/// JPEG dentro de TIFF: las tablas comunes (`JPEGTables`) van delante de los
+/// datos de cada tesela, sin el fin de imagen de las tablas ni el inicio de
+/// imagen de la tesela. El decodificador no puede reservar más de `max`.
+fn decode_jpeg(
+    buffer: &[u8],
+    photometric: PhotometricInterpretation,
+    tables: Option<&[u8]>,
+    max: usize,
+) -> AsyncTiffResult<Vec<u8>> {
+    use jpeg_decoder::{ColorTransform, Decoder as Jpeg};
+    let stream: Box<dyn Read + '_> = match tables {
+        Some(t) if t.len() >= 4 && buffer.len() >= 2 => {
+            Box::new(Cursor::new(&t[..t.len() - 2]).chain(Cursor::new(&buffer[2..])))
+        }
+        _ => Box::new(Cursor::new(buffer)),
+    };
+    let mut d = Jpeg::new(stream);
+    d.set_max_decoding_buffer_size(max);
+    d.set_color_transform(match photometric {
+        PhotometricInterpretation::YCbCr => ColorTransform::YCbCr,
+        PhotometricInterpretation::RGB => ColorTransform::RGB,
+        PhotometricInterpretation::BlackIsZero | PhotometricInterpretation::WhiteIsZero => {
+            ColorTransform::None
+        }
+        other => {
+            return Err(general(format!(
+                "JPEG con interpretación de color {other:?} no soportada"
+            )));
+        }
+    });
+    let out = d
+        .decode()
+        .map_err(|e| general(format!("datos JPEG corruptos: {e}")))?;
+    if out.len() > max {
+        return Err(exceeded(max));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

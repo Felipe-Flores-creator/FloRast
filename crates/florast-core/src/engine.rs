@@ -207,6 +207,10 @@ pub struct EngineOptions {
     pub memory: MemoryLimit,
     /// Fracción del límite que puede ocupar la caché de teselas (0 la desactiva).
     pub cache_fraction: f64,
+    /// Despachar los bloques por franjas de dos filas (por defecto) en vez de
+    /// fila por fila, para que la caché reutilice las teselas de origen que
+    /// comparten bloques vecinos. Ver `strip_row_wait`.
+    pub strip_order: bool,
 }
 
 impl Default for EngineOptions {
@@ -218,6 +222,7 @@ impl Default for EngineOptions {
             progress_interval: Duration::from_millis(100),
             memory: MemoryLimit::Auto,
             cache_fraction: 0.25,
+            strip_order: true,
         }
     }
 }
@@ -406,6 +411,7 @@ impl Engine {
                 .max_in_flight
                 .unwrap_or_else(|| (2 * self.compute_threads).max(4))
                 .max(1),
+            strip_order: self.opts.strip_order,
             tracker: ProgressTracker::new(
                 self.opts.progress_interval,
                 run.progress,
@@ -602,6 +608,7 @@ struct JobContext {
     cache: Arc<TileCache>,
     compute: ComputePool,
     max_in_flight: usize,
+    strip_order: bool,
     tracker: ProgressTracker,
 }
 
@@ -638,6 +645,28 @@ fn expand(window: Window, halo: usize, spec: &RasterSpec) -> Window {
     let c1 = (window.col + window.width + halo).min(spec.width);
     let r1 = (window.row + window.height + halo).min(spec.height);
     Window::new(c0, r0, c1 - c0, r1 - r0)
+}
+
+/// Filas de bloques por franja en el orden de despacho. Dos filas de bloques
+/// de 512 cubren una tesela de 1024 (la de Sentinel-2 y la habitual en COG).
+const STRIP_ROWS: usize = 2;
+
+/// Memoria que pueden retener los bloques terminados que esperan su turno
+/// de escritura en el orden por franjas: una fila de bloques codificados.
+///
+/// Los bloques se **escriben** siempre en orden fila-mayor. Se **despachan**
+/// por franjas ([`ChunkGrid::strip_order`]) para que los bloques que leen las
+/// mismas teselas de origen pasen seguidos por la caché. El precio es esta
+/// espera: los bloques de la fila de abajo terminan antes de que se escriba la
+/// de arriba y retienen su salida codificada. Para que eso nunca trabe el
+/// trabajo, el orden por franjas se usa solo si esta espera es chica (≤ 1/8
+/// del límite) y el primer bloque cuesta como mucho la mitad del límite; y en
+/// ese modo cada bloque debe caber junto a la espera completa.
+fn strip_row_wait(grid: &ChunkGrid, encoder: &dyn BlockEncoder) -> u64 {
+    grid.window(0, 0)
+        .map(|w| encoder.cost(w))
+        .unwrap_or(0)
+        .saturating_mul(grid.blocks_x() as u64 * (STRIP_ROWS as u64 - 1))
 }
 
 /// Tiempo máximo para que las tareas en vuelo terminen tras un error o una
@@ -678,6 +707,9 @@ fn run_job(job: MapJob, mut ctx: JobContext, start: Instant) -> Result<JobOutput
             budget: &ctx.budget,
         };
         let out_px_bytes = (out_spec.bands * out_spec.dtype.size_bytes()) as u64;
+        let mut order: Vec<usize> = (0..n).collect();
+        let row_wait = strip_row_wait(&grid, encoder.as_ref());
+        let mut strips = false;
         // Bloque planificado a la espera de memoria: (ventana, planes, costo).
         let mut staged: Option<Staged> = None;
         while next_write < n {
@@ -686,7 +718,7 @@ fn run_job(job: MapJob, mut ctx: JobContext, start: Instant) -> Result<JobOutput
                 let (window, plans, cost) = match staged.take() {
                     Some(s) => s,
                     None => {
-                        let window = grid.window_at(next_dispatch).ok_or_else(|| {
+                        let window = grid.window_at(order[next_dispatch]).ok_or_else(|| {
                             FloRastError::internal("índice de bloque fuera de la grilla")
                         })?;
                         let read_window = expand(window, halo, &out_spec);
@@ -702,8 +734,25 @@ fn run_job(job: MapJob, mut ctx: JobContext, start: Instant) -> Result<JobOutput
                             scratch(window),
                             encoder.cost(window),
                         );
-                        ctx.budget
-                            .check_fits(cost, &format!("el bloque {next_dispatch} ({window:?})"))?;
+                        if next_dispatch == 0
+                            && ctx.strip_order
+                            && grid.blocks_y() > 1
+                            && row_wait <= ctx.budget.limit() / 8
+                            && cost <= ctx.budget.limit() / 2
+                        {
+                            // El bloque 0 va primero en los dos órdenes.
+                            order = grid.strip_order(STRIP_ROWS);
+                            strips = true;
+                        }
+                        let need = if strips {
+                            cost.saturating_add(row_wait)
+                        } else {
+                            cost
+                        };
+                        ctx.budget.check_fits(
+                            need,
+                            &format!("el bloque {} ({window:?})", order[next_dispatch]),
+                        )?;
                         (window, plans, cost)
                     }
                 };
@@ -732,7 +781,7 @@ fn run_job(job: MapJob, mut ctx: JobContext, start: Instant) -> Result<JobOutput
                 }
                 dispatch(DispatchArgs {
                     counters: Arc::clone(&counters),
-                    index: next_dispatch,
+                    index: order[next_dispatch],
                     window,
                     read_window: expand(window, halo, &out_spec),
                     plans,

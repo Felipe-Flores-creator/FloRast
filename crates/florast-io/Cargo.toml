@@ -24,6 +24,7 @@ bytes.workspace = true
 flate2.workspace = true
 weezl.workspace = true
 ruzstd.workspace = true
+jpeg-decoder.workspace = true
 ndarray.workspace = true
 futures.workspace = true
 async-trait.workspace = true
