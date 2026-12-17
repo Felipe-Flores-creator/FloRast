@@ -6,12 +6,20 @@ build-backend = "maturin"
 name = "florast"
 description = "Motor ráster en Rust para imágenes satelitales a gran escala, que no congela ni cierra la aplicación anfitriona (QGIS)"
 requires-python = ">=3.10"
-license = { text = "Licencia FloRast de uso libre con reconocimiento 1.0 (ver LICENSE)" }
+readme = "README.md"
+license = "LicenseRef-FloRast-1.1"
+license-files = ["LICENSE"]
 authors = [{ name = "Felipe Flores", email = "felipe.ignacio.geo@gmail.com" }]
 dynamic = ["version"]
+keywords = ["raster", "satelital", "sentinel-2", "COG", "STAC", "QGIS", "NDVI", "estadisticas zonales"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: Spanish",
+    "Operating System :: Microsoft :: Windows",
     "Programming Language :: Rust",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Topic :: Scientific/Engineering :: GIS",
 ]
 
@@ -22,3 +30,5 @@ features = []
 # El trabajador del modo aislado (copiado allí antes de construir la wheel;
 # ver docs/DESIGN.md §5.6).
 include = [{ path = "python/florast/bin/*", format = "wheel" }]
+# Restos de pruebas locales: no van en la wheel.
+exclude = [{ path = "python/florast/__pycache__/*", format = "wheel" }]

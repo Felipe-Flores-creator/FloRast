@@ -106,16 +106,18 @@ todo su soporte y mantenimiento. Contacto: felipe.ignacio.geo@gmail.com
 
 ## Licencia
 
-[Licencia FloRast de uso libre con reconocimiento 1.0](LICENSE). En resumen (el texto que vale es
-el de `LICENSE`):
+[Licencia FloRast de uso libre no comercial y licencia comercial 1.1](LICENSE). En resumen (el
+texto que vale es el de `LICENSE`):
 
-- **Se puede** usar gratis, sin pago, en software libre o comercial, y redistribuir sin modificar.
-- **No se puede** modificar ni empaquetar FloRast para venderlo a otra empresa, institución o
-  persona.
+- **Gratis** para uso personal, educativo, de investigación, en organizaciones sin fines de lucro,
+  instituciones públicas, uso interno de empresas (incluso para producir análisis o informes que
+  se venden) y en software de código abierto con licencia aprobada por la OSI.
+- **Requiere licencia comercial pagada** incluir FloRast en un programa, producto o servicio
+  (incluido SaaS o API) que se ofrece a terceros con fines de lucro.
+- **No se puede** modificar, crear obras derivadas, venderlo ni reempaquetarlo.
 - **En uso comercial** hay que incluir el reconocimiento: *"Este producto utiliza FloRast,
-  desarrollado por Felipe Flores (fundador y desarrollador)."*
-- **Aportes voluntarios** para el soporte y mantenimiento semanal: escribir a
-  felipe.ignacio.geo@gmail.com.
+  desarrollado por Felipe Flores Cuadra (fundador y desarrollador)."*
+- **Licencias comerciales y aportes voluntarios**: escribir a felipe.ignacio.geo@gmail.com.
 
 El **complemento de QGIS** (carpeta `qgis/`) es aparte y se publica con licencia **GPL versión 2 o
 posterior** ([qgis/LICENSE](qgis/LICENSE)), como exige el repositorio oficial de complementos de

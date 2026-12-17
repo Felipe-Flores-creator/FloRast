@@ -1,35 +1,66 @@
-LICENCIA FloRast de uso libre con reconocimiento, versión 1.0
+LICENCIA FloRast de uso libre no comercial y licencia comercial, versión 1.1
 
 Copyright (c) 2026 Felipe Flores. Todos los derechos reservados, salvo
 los que se conceden abajo.
 
-Felipe Flores es el fundador y desarrollador de FloRast, y el único
+Felipe Flores Cuadra es el fundador y desarrollador de FloRast, y el único
 responsable de su soporte y mantenimiento.
 
 "FloRast" o "el Software" significa el código fuente, los binarios, los
 paquetes de Python y la documentación de este
-repositorio, salvo los componentes de terceros de la sección 7 y el
+repositorio, salvo los componentes de terceros de la sección 8 y el
 complemento de QGIS (carpeta qgis/), que se rige por la licencia GPL
 versión 2 o posterior (archivo qgis/LICENSE).
 
 
-1. USO PERMITIDO (sin costo)
+1. USO GRATUITO
 
    Cualquier persona, empresa o institución puede, sin costo ni pago:
 
-   a) Instalar, ejecutar y usar FloRast para cualquier fin: personal,
-      académico, institucional o comercial.
+   a) Instalar, ejecutar y usar FloRast para fines personales,
+      educativos o de investigación académica, y en organizaciones sin
+      fines de lucro e instituciones públicas.
 
-   b) Usar FloRast desde sus propios programas (importándolo,
-      llamándolo o ejecutándolo), sean software libre o comercial.
-
-   c) Redistribuir copias exactas y sin modificar de FloRast, gratis y
-      junto con este archivo LICENSE, incluso como componente de un
-      programa más grande, siempre que no se cobre por FloRast en sí
+   b) Usar FloRast dentro de su propia empresa u organización (uso
+      interno), incluso para producir análisis, mapas o informes que se
+      entreguen o vendan a terceros, siempre que FloRast no se incluya
+      ni se ofrezca como parte de un producto o servicio para terceros
       (ver sección 2).
 
+   c) Desarrollar y probar programas que usan FloRast, antes de
+      distribuirlos u ofrecerlos a terceros.
 
-2. PROHIBIDO
+   d) Incluir o usar FloRast en software de código abierto que se
+      distribuya públicamente y sin restricciones bajo una licencia
+      aprobada por la Open Source Initiative (OSI), por ejemplo QGIS y
+      sus complementos.
+
+   e) Redistribuir copias exactas y sin modificar de FloRast, gratis y
+      junto con este archivo LICENSE, en los casos permitidos por esta
+      sección.
+
+
+2. USO COMERCIAL QUE REQUIERE LICENCIA PAGADA
+
+   Se necesita una licencia comercial pagada, acordada por escrito con
+   Felipe Flores, para:
+
+   a) Incluir, importar, enlazar o empaquetar FloRast en un programa,
+      librería, producto, dispositivo o servicio que se venda, arriende,
+      licencie u ofrezca a terceros con fines de lucro, aunque no sea
+      de código abierto o se distribuya junto con un proyecto de código
+      abierto.
+
+   b) Ofrecer a terceros, con fines de lucro, un servicio en línea,
+      plataforma, API o software como servicio (SaaS) que use FloRast
+      para funcionar.
+
+   El precio, el plazo y las condiciones de cada licencia comercial se
+   acuerdan por escrito. Para solicitarla, escribir al contacto al final
+   de este archivo.
+
+
+3. PROHIBIDO
 
    Sin autorización previa y por escrito de Felipe Flores, nadie puede:
 
@@ -42,32 +73,33 @@ versión 2 o posterior (archivo qgis/LICENSE).
       institución o persona.
 
    c) Quitar o cambiar los avisos de autoría, esta licencia o el
-      reconocimiento exigido en la sección 3.
+      reconocimiento exigido en la sección 4.
 
-   No está prohibido cobrar por un programa propio que USA FloRast, por
-   servicios o por análisis hechos con FloRast, siempre que no se venda
-   FloRast en sí y se cumpla la sección 3.
+   Cobrar por servicios o análisis hechos con FloRast está permitido
+   según la sección 1. Cobrar por un programa o servicio propio que usa
+   FloRast está permitido con una licencia comercial según la sección 2.
 
 
-3. RECONOCIMIENTO EN USO COMERCIAL
+4. RECONOCIMIENTO EN USO COMERCIAL
 
    Quien use FloRast en un producto, servicio o actividad comercial debe
    incluir, en un lugar visible (ventana "Acerca de", créditos,
    documentación o sitio web del producto o servicio), este
    reconocimiento u otro equivalente:
 
-       "Este producto utiliza FloRast, desarrollado por Felipe Flores
+       "Este producto utiliza FloRast, desarrollado por Felipe Flores Cuadra
         (fundador y desarrollador)."
 
    En el uso no comercial el reconocimiento se agradece, pero no es
    obligatorio.
 
 
-4. APORTES VOLUNTARIOS
+5. APORTES VOLUNTARIOS
 
-   Usar FloRast no exige ningún pago. Su mantenimiento, la corrección de
-   errores y el soporte demandan trabajo todas las semanas. Quien quiera
-   apoyarlo con un aporte monetario voluntario puede escribir a:
+   Salvo en los casos de la sección 2, usar FloRast no exige ningún
+   pago. Su mantenimiento, la corrección de errores y el soporte
+   demandan trabajo todas las semanas. Quien quiera apoyarlo con un
+   aporte monetario voluntario puede escribir a:
 
        felipe.ignacio.geo@gmail.com
 
@@ -75,23 +107,24 @@ versión 2 o posterior (archivo qgis/LICENSE).
    obligaciones de esta licencia.
 
 
-5. SIN GARANTÍA
+6. SIN GARANTÍA
 
-   FloRast se entrega "tal cual", sin garantía de ningún tipo, expresa
-   ni implícita, incluidas las de comerciabilidad, idoneidad para un fin
+   Salvo lo que diga por escrito una licencia comercial, FloRast se
+   entrega "tal cual", sin garantía de ningún tipo, expresa ni
+   implícita, incluidas las de comerciabilidad, idoneidad para un fin
    determinado y no infracción. En ningún caso el autor responde por
    reclamos, daños u otras responsabilidades que surjan del uso de
    FloRast o de la imposibilidad de usarlo.
 
 
-6. TÉRMINO
+7. TÉRMINO
 
    Los derechos de esta licencia terminan automáticamente para quien la
    incumpla. Pueden restablecerse con autorización escrita de Felipe
    Flores.
 
 
-7. COMPONENTES DE TERCEROS
+8. COMPONENTES DE TERCEROS
 
    FloRast usa librerías de código abierto de otros autores (por
    ejemplo, la copia de async-tiff en vendor/async-tiff y las
@@ -99,12 +132,13 @@ versión 2 o posterior (archivo qgis/LICENSE).
    que esta licencia no reemplaza ni restringe.
 
 
-8. VERSIONES ANTERIORES
+9. VERSIONES ANTERIORES
 
-   Esta licencia rige desde la versión 0.0.1 publicada el 2026-12-15 en
-   adelante. Las copias obtenidas antes bajo la licencia MIT o
-   Apache-2.0 conservan esa licencia.
+   Esta versión 1.1 rige para toda versión de FloRast publicada junto
+   con ella. Las copias obtenidas antes bajo la versión 1.0 de esta
+   licencia, o bajo la licencia MIT o Apache-2.0, conservan esa
+   licencia.
 
 
-Contacto (permisos, soporte y aportes):
+Contacto (licencias comerciales, permisos, soporte y aportes):
 Felipe Flores, felipe.ignacio.geo@gmail.com

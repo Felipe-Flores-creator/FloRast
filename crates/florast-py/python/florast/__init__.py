@@ -27,12 +27,13 @@ Estadísticas zonales por polígono (sin GDAL, con memoria acotada)::
     filas = florast.read_zonal_csv("stats.csv")
 
 Autor: Felipe Flores (fundador y desarrollador). Licencia: ver ``LICENSE``
-(uso libre con reconocimiento; en uso comercial se debe reconocer a Felipe
-Flores). Aportes voluntarios: felipe.ignacio.geo@gmail.com
+(uso libre no comercial y uso interno; incluirlo en un producto o servicio
+comercial para terceros requiere licencia comercial). Contacto y aportes
+voluntarios: felipe.ignacio.geo@gmail.com
 """
 
 __author__ = "Felipe Flores"
-__license__ = "Licencia FloRast de uso libre con reconocimiento 1.0"
+__license__ = "Licencia FloRast de uso libre no comercial y licencia comercial 1.1"
 
 from ._florast import (
     CancelledError,
