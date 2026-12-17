@@ -6,7 +6,7 @@ Segoe UI y Consolas de Windows).
 
 import sys
 
-from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
+from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -40,17 +40,24 @@ pdfmetrics.registerFont(TTFont("Segoe-L", F + r"\segoeuil.ttf"))
 pdfmetrics.registerFont(TTFont("Mono", F + r"\consola.ttf"))
 pdfmetrics.registerFontFamily("Segoe", normal="Segoe", bold="Segoe-B", italic="Segoe-I", boldItalic="Segoe-B")
 
-# Paleta
-INK = colors.HexColor("#1F2A30")
-MUTED = colors.HexColor("#5B6770")
-GREEN = colors.HexColor("#2E7D5B")      # FloRast
-GREEN_L = colors.HexColor("#E6F2EC")
-BLUE = colors.HexColor("#3A6EA5")       # GDAL
-BLUE_L = colors.HexColor("#E8EFF7")
-AMBER = colors.HexColor("#B7791F")
-AMBER_L = colors.HexColor("#FBF3E4")
-RULE = colors.HexColor("#D5DBDF")
-ROW = colors.HexColor("#F6F8F9")
+# Paleta oscura: fondo negro, texto claro y los colores de la flor como acentos.
+BG = colors.HexColor("#0B0E10")         # fondo de las páginas
+INK = colors.HexColor("#E9EDF0")        # texto
+MUTED = colors.HexColor("#9AA6AE")
+GREEN = colors.HexColor("#4CC38A")      # FloRast
+GREEN_D = colors.HexColor("#24734E")    # fondos con texto blanco
+GREEN_L = colors.HexColor("#13261C")
+BLUE = colors.HexColor("#5AA9E6")       # GDAL
+BLUE_D = colors.HexColor("#2B6496")
+BLUE_L = colors.HexColor("#122131")
+AMBER = colors.HexColor("#F2B84B")
+AMBER_L = colors.HexColor("#2A2213")
+RULE = colors.HexColor("#2C353B")
+ROW = colors.HexColor("#161B1F")
+HEAD = colors.HexColor("#232B31")       # encabezado de tablas
+# Un color por pétalo: verde, rojo, dorado, azul, morado y naranjo (y versiones oscuras).
+PETALS = [colors.HexColor(c) for c in ("#4CC38A", "#E5484D", "#F2B84B", "#5AA9E6", "#A78BFA", "#F28C4B")]
+PETALS_D = [colors.HexColor(c) for c in ("#24734E", "#A8302F", "#9A6B12", "#2B6496", "#5E4BA8", "#A55420")]
 
 W, H = A4
 M = 20 * mm
@@ -78,7 +85,7 @@ def bullets(items):
     return [Paragraph(i, ss["bullet"], bulletText="•") for i in items]
 
 
-def table(rows, widths, head_color=INK, first_col_bold=True):
+def table(rows, widths, head_color=HEAD, first_col_bold=True):
     data = []
     for r, row in enumerate(rows):
         out = []
@@ -111,8 +118,8 @@ def compare_table(rows, widths=(0.24, 0.38, 0.38)):
     """Tabla tema | GDAL | FloRast con encabezados de color."""
     t = table(rows, widths)
     t.setStyle(TableStyle([
-        ("BACKGROUND", (1, 0), (1, 0), BLUE),
-        ("BACKGROUND", (2, 0), (2, 0), GREEN),
+        ("BACKGROUND", (1, 0), (1, 0), BLUE_D),
+        ("BACKGROUND", (2, 0), (2, 0), GREEN_D),
     ]))
     return t
 
@@ -167,7 +174,7 @@ def pipeline():
     y = 62
     for i, (t, sub) in enumerate(steps):
         x = i * (bw + gap)
-        d.add(Rect(x, y, bw, bh, rx=4, ry=4, fillColor=GREEN, strokeColor=None))
+        d.add(Rect(x, y, bw, bh, rx=4, ry=4, fillColor=PETALS_D[i % 6], strokeColor=None))
         lines = t.split("\n")
         for k, ln in enumerate(lines):
             yy = y + bh / 2 + (len(lines) - 1) * 5 - k * 10 - 3
@@ -176,7 +183,7 @@ def pipeline():
             d.add(String(x + bw / 2, y - 12 - k * 9.5, ln, fontName="Segoe", fontSize=7.2, fillColor=MUTED, textAnchor="middle"))
         if i < n - 1:
             ax = x + bw + 1
-            d.add(Polygon([ax, y + bh / 2 + 4, ax + gap - 2, y + bh / 2, ax, y + bh / 2 - 4], fillColor=GREEN, strokeColor=None))
+            d.add(Polygon([ax, y + bh / 2 + 4, ax + gap - 2, y + bh / 2, ax, y + bh / 2 - 4], fillColor=MUTED, strokeColor=None))
     # Banda inferior: lo que corre en todo el flujo
     d.add(Rect(0, 4, CW, 22, rx=3, ry=3, fillColor=AMBER_L, strokeColor=None))
     d.add(String(CW / 2, 12, "Todo por bloques de 512 × 512 px  ·  un solo límite de memoria  ·  cancelable en milisegundos  ·  fuera del hilo de QGIS",
@@ -245,11 +252,10 @@ def books():
     return d
 
 
-PINK = colors.HexColor("#D9779B")      # pétalos
-PINK_L = colors.HexColor("#F6DCE6")
-PINK2 = colors.HexColor("#E99DB9")
-GOLD = colors.HexColor("#E0A526")      # centro de la flor
-RED = colors.HexColor("#C0392B")
+GOLD = colors.HexColor("#F2B84B")
+RED = colors.HexColor("#E5534B")
+CENTER = colors.HexColor("#FFF1C9")    # centro de la flor
+RAW = colors.HexColor("#3A444B")       # pétalo sin procesar (gris)
 
 
 def flower_cells(petals=6, rc=2.7, pr=6.0, ry=4.1, rx=2.7, extent=11):
@@ -298,8 +304,9 @@ def draw_flower(d, cx, cy, cell, state=None, stem=False, only=None, shift=None, 
         x, y = i, j
         if shift and k in shift:
             x, y = x + shift[k][0], y + shift[k][1]
-        fill, stroke = {"c": (GOLD, None), "p": (PINK if k % 2 == 0 else PINK2, None), "done": (GREEN, None),
-                        "gone": (colors.white, RULE), "pending": (PINK_L, None)}[st]
+        col = PETALS[k] if k >= 0 else CENTER
+        fill, stroke = {"c": (CENTER, None), "p": (col, None), "done": (col, None),
+                        "gone": (BG, RULE), "pending": (RAW, None)}[st]
         d.add(Rect(cx + x * cell - cell / 2 + 0.4, cy + y * cell - cell / 2 + 0.4, cell - 0.8, cell - 0.8,
                    fillColor=fill, strokeColor=stroke, strokeWidth=0.4))
 
@@ -339,9 +346,9 @@ def name_figure():
     # Explicación a la derecha
     tx = pos[2][1] + 28
     lines = [
-        (GREEN, "Flor:", "una imagen se trata como una flor;"),
-        (None, "", "se le saca pétalo por pétalo y cada"),
-        (None, "", "pétalo se procesa por separado."),
+        (GREEN, "Flor:", "como una flor en la fotosíntesis,"),
+        (None, "", "transforma la luz en algo útil"),
+        (None, "", "(ver el dibujo de abajo)."),
         (BLUE, "Rast:", "de ráster, una imagen hecha de"),
         (None, "", "píxeles (cuadraditos con un valor),"),
         (None, "", "como la flor de la izquierda."),
@@ -354,6 +361,47 @@ def name_figure():
         d.add(String(tx + 30, y, txt, fontName="Segoe", fontSize=9, fillColor=INK))
         y -= 12.5
     d.add(String(70, 16, "una flor hecha de píxeles", fontName="Segoe-I", fontSize=7.5, fillColor=MUTED, textAnchor="middle"))
+    return d
+
+
+def photosynthesis_figure():
+    """El nombre: fotosíntesis de una flor frente a lo que hace FloRast."""
+    d = Drawing(CW, 176)
+    x0, bw, gap = 66, 122, 22
+    colx = [x0 + k * (bw + gap) for k in range(3)]
+    heads = [("Recibe luz", AMBER), ("La transforma", GREEN), ("Entrega algo útil", BLUE)]
+    for (t, col), x in zip(heads, colx):
+        d.add(String(x + bw / 2, 164, t, fontName="Segoe-SB", fontSize=9, fillColor=col, textAnchor="middle"))
+    rows = [
+        ("Una flor", 104, ["Luz del sol"], ["Fotosíntesis", "en sus hojas"], ["Energía para", "crecer y vivir"]),
+        ("FloRast", 28, ["Luz medida por", "satélites (ráster)"], ["Cálculo por", "bloques"],
+         ["NDVI, mapas sin", "nubes, estadísticas"]),
+    ]
+    bh = 44
+    for r, (name, y, a, b, c) in enumerate(rows):
+        d.add(String(0, y + bh / 2 - 3, name, fontName="Segoe-SB", fontSize=9.5, fillColor=INK))
+        for k, (bx, txt) in enumerate(zip(colx, (a, b, c))):
+            edge = [AMBER, GREEN, BLUE][k]
+            d.add(Rect(bx, y, bw, bh, rx=5, ry=5, fillColor=[AMBER_L, GREEN_L, BLUE_L][k], strokeColor=edge, strokeWidth=0.9))
+            tx = bx + bw / 2 + (10 if k == 0 else 0)
+            for i, ln in enumerate(txt):
+                yy = y + bh / 2 + (len(txt) - 1) * 5.5 - i * 11 - 3
+                d.add(String(tx, yy, ln, fontName="Segoe-SB" if i == 0 else "Segoe", fontSize=8.6,
+                             fillColor=INK, textAnchor="middle"))
+            if k < 2:
+                arrow(d, bx + bw + 3, y + bh / 2, bx + bw + gap - 3, edge)
+        # Ícono dentro de la primera caja: sol o satélite
+        ix, iy = colx[0] + 14, y + bh / 2
+        if r == 0:
+            d.add(Circle(ix, iy, 6.5, fillColor=GOLD, strokeColor=None))
+        else:
+            d.add(Rect(ix - 3.5, iy - 3.5, 7, 7, fillColor=MUTED, strokeColor=None))
+            d.add(Rect(ix - 11, iy - 1.6, 6.5, 3.2, fillColor=BLUE, strokeColor=None))
+            d.add(Rect(ix + 4.5, iy - 1.6, 6.5, 3.2, fillColor=BLUE, strokeColor=None))
+    d.add(Rect(0, 0, CW, 18, rx=3, ry=3, fillColor=GREEN_L, strokeColor=None))
+    d.add(String(CW / 2, 6, "Coincidencia: el NDVI, el índice que más calcula FloRast, mide qué tan activa está la "
+                 "vegetación, es decir, cuánta fotosíntesis hace", fontName="Segoe-SB", fontSize=7.6, fillColor=GREEN,
+                 textAnchor="middle"))
     return d
 
 
@@ -373,10 +421,11 @@ def petal_process():
         d.add(String(x, 44, s1, fontName="Segoe", fontSize=7.4, fillColor=MUTED, textAnchor="middle"))
         d.add(String(x, 34, s2, fontName="Segoe", fontSize=7.4, fillColor=MUTED, textAnchor="middle"))
     # 1: flor entera
-    draw_flower(d, pw / 2, cy, cell)
+    raw = {k: "pending" for k in range(6)}
+    draw_flower(d, pw / 2, cy, cell, state=raw)
     # 2: el pétalo de arriba se separa
-    draw_flower(d, pw * 1.5, cy - 14, cell, state={0: "gone"})
-    draw_flower(d, pw * 1.5, cy - 14, cell, only={0}, shift={0: (0, 8)})
+    draw_flower(d, pw * 1.5, cy - 14, cell, state={**raw, 0: "gone"})
+    draw_flower(d, pw * 1.5, cy - 14, cell, only={0}, shift={0: (0, 8)}, state=raw)
     # 3: el pétalo, procesado, dentro de la caja de memoria
     bx, bw, bh = pw * 2 + 14, pw - 28, 92
     d.add(Rect(bx, cy - 52, bw, bh, rx=4, ry=4, fillColor=AMBER_L, strokeColor=AMBER, strokeWidth=0.9, strokeDashArray=[3, 2]))
@@ -390,7 +439,7 @@ def petal_process():
         arrow(d, (n + 1) * pw - 16, cy, (n + 1) * pw + 12)
     # Leyenda
     d.add(Rect(0, 2, CW, 20, rx=3, ry=3, fillColor=GREEN_L, strokeColor=None))
-    d.add(String(CW / 2, 9, "En memoria hay solo unos pocos pétalos a la vez: una flor más grande tarda más, pero no usa más memoria",
+    d.add(String(CW / 2, 9, "Gris: dato sin procesar. Color: ya procesado. En memoria hay solo unos pocos pétalos a la vez",
                  fontName="Segoe-SB", fontSize=8, fillColor=GREEN, textAnchor="middle"))
     return d
 
@@ -408,7 +457,7 @@ def zonal_figure():
         for i in range(nx):
             v = vals[j][i]
             col = shades[min(6, max(0, int((v - 0.2) / 0.6 * 7)))]
-            d.add(Rect(ox + i * cell, oy + j * cell, cell, cell, fillColor=colors.HexColor(col), strokeColor=colors.white, strokeWidth=0.4))
+            d.add(Rect(ox + i * cell, oy + j * cell, cell, cell, fillColor=colors.HexColor(col), strokeColor=BG, strokeWidth=0.4))
     polys = {
         "A": [(0.6, 0.8), (6.4, 1.2), (5.6, 6.2), (1.2, 5.4)],
         "B": [(7.4, 4.6), (14.6, 3.2), (15.2, 9.6), (9.0, 10.2)],
@@ -428,10 +477,10 @@ def zonal_figure():
         pts = []
         for p in poly:
             pts += [ox + p[0] * cell, oy + p[1] * cell]
-        d.add(Polygon(pts, fillColor=None, strokeColor=INK, strokeWidth=1.6))
+        d.add(Polygon(pts, fillColor=None, strokeColor=colors.HexColor("#0B0E10"), strokeWidth=1.8))
         cx = sum(p[0] for p in poly) / len(poly)
         cy_ = sum(p[1] for p in poly) / len(poly)
-        d.add(Rect(ox + cx * cell - 7, oy + cy_ * cell - 7, 14, 14, rx=7, ry=7, fillColor=colors.white, strokeColor=INK, strokeWidth=0.8))
+        d.add(Rect(ox + cx * cell - 7, oy + cy_ * cell - 7, 14, 14, rx=7, ry=7, fillColor=BG, strokeColor=INK, strokeWidth=0.8))
         d.add(String(ox + cx * cell, oy + cy_ * cell - 3.5, name, fontName="Segoe-B", fontSize=9, fillColor=INK, textAnchor="middle"))
         sel = [vals[j][i] for j in range(ny) for i in range(nx) if inside(i + 0.5, j + 0.5, poly)]
         rows.append((name, len(sel), sum(sel) / len(sel), min(sel), max(sel)))
@@ -442,7 +491,7 @@ def zonal_figure():
     tx = gx + 56
     cols = [("Potrero", 0), ("Píxeles", 52), ("Media", 102), ("Mín.", 148), ("Máx.", 190)]
     ty = oy + ny * cell - 14
-    d.add(Rect(tx - 6, ty - 5, CW - tx + 6, 18, fillColor=GREEN, strokeColor=None))
+    d.add(Rect(tx - 6, ty - 5, CW - tx + 6, 18, fillColor=GREEN_D, strokeColor=None))
     for t, dx in cols:
         d.add(String(tx + dx, ty, t, fontName="Segoe-B", fontSize=8.4, fillColor=colors.white))
     for r, (name, n, mean, mn, mx) in enumerate(rows):
@@ -487,6 +536,34 @@ def isolated_figure():
     return d
 
 
+def scale_chart():
+    """Por prueba: área (crece ~200 veces) y memoria real frente al límite."""
+    d = Drawing(CW, 150)
+    rows = [("Pequeña", 0.52, 139, 256), ("Mediana", 9.7, 217.5, 256), ("Grande", 102, 911, 1024)]
+    left, mid = 62, CW / 2 + 20
+    aw = mid - left - 70           # ancho máximo de la barra de área
+    mw = CW - mid - 70             # ancho máximo de la barra de memoria
+    d.add(String(left, 140, "Área procesada (millones de píxeles)", fontName="Segoe-SB", fontSize=8.6, fillColor=BLUE))
+    d.add(String(mid, 140, "Memoria real frente al límite fijado", fontName="Segoe-SB", fontSize=8.6, fillColor=GREEN))
+    y = 104
+    for k, (name, mpx, mem, lim) in enumerate(rows):
+        d.add(String(0, y + 4, name, fontName="Segoe-SB", fontSize=9, fillColor=INK))
+        w = max(aw * mpx / 102, 2)
+        d.add(Rect(left, y, w, 14, fillColor=BLUE, strokeColor=None))
+        d.add(String(left + w + 5, y + 4, f"{mpx:g} Mpx".replace(".", ","), fontName="Segoe-B", fontSize=8.4, fillColor=BLUE))
+        lw = mw * lim / 1024
+        d.add(Rect(mid, y, lw, 14, fillColor=None, strokeColor=AMBER, strokeWidth=0.9, strokeDashArray=[3, 2]))
+        d.add(Rect(mid, y, mw * mem / 1024, 14, fillColor=PETALS[k * 2 % 6], strokeColor=None))
+        d.add(String(mid + max(lw, mw * mem / 1024) + 5, y + 4, f"{mem:g} de {lim} MiB".replace(".", ","),
+                     fontName="Segoe-B", fontSize=8.4, fillColor=INK))
+        y -= 34
+    d.add(String(mid, 18, "línea punteada: límite que fija el usuario", fontName="Segoe-I", fontSize=7.4, fillColor=AMBER))
+    d.add(Rect(0, 0, CW, 12, rx=3, ry=3, fillColor=GREEN_L, strokeColor=None))
+    d.add(String(CW / 2, 3, "De la pequeña a la grande: casi 200 veces más área, y la memoria siempre bajo el límite",
+                 fontName="Segoe-SB", fontSize=7.8, fillColor=GREEN, textAnchor="middle"))
+    return d
+
+
 def stats_col(items):
     """Cifras grandes en columna: [(cifra, texto)]."""
     rows = [[Paragraph(big, ParagraphStyle("bigc", fontName="Segoe-SB", fontSize=19, leading=22, textColor=GREEN)),
@@ -517,8 +594,22 @@ def aspect_cards(items):
 
 
 
+def paint_bg(c):
+    c.setFillColor(BG)
+    c.rect(0, 0, W, H, stroke=0, fill=1)
+
+
+def color_strip(c, x, y, w, h):
+    """Franja con los seis colores de la flor."""
+    for k, col in enumerate(PETALS):
+        c.setFillColor(col)
+        c.rect(x + k * w / 6, y, w / 6, h, stroke=0, fill=1)
+
+
 def on_page(c, doc):
     c.saveState()
+    paint_bg(c)
+    color_strip(c, M, H - 10 * mm, 24 * mm, 1.2 * mm)
     c.setStrokeColor(RULE)
     c.setLineWidth(0.5)
     c.line(M, 14 * mm, W - M, 14 * mm)
@@ -531,31 +622,28 @@ def on_page(c, doc):
 
 def on_cover(c, doc):
     c.saveState()
-    c.setFillColor(GREEN)
+    paint_bg(c)
+    c.setFillColor(colors.HexColor("#12171A"))
     c.rect(0, H - 118 * mm, W, 118 * mm, stroke=0, fill=1)
+    color_strip(c, 0, H - 118 * mm, W, 1.6 * mm)
     # Flor de píxeles: un pétalo ya procesado (verde claro) y otro saliendo
     s = 2.7 * mm
     fx, fy = W - 50 * mm, H - 60 * mm
     for i, j, kind, k in flower_cells():
-        if kind == "c":
-            col = "#E0A526"
-        elif k == 0:
-            col = "#A8DCC0"
-        else:
-            col = ["#F3C1D3", "#E99DB9"][k % 2]
+        col = CENTER if kind == "c" else PETALS[k]
         dy = 1.2 * s if k == 0 and kind == "p" else 0
-        c.setFillColor(colors.HexColor(col))
+        c.setFillColor(col)
         c.rect(fx + i * s - s / 2 + 0.6, fy + j * s - s / 2 + 0.6 + dy, s - 1.2, s - 1.2, stroke=0, fill=1)
     c.setFillColor(colors.white)
     c.setFont("Segoe-SB", 40)
     c.drawString(M, H - 52 * mm, "FloRast")
     c.setFont("Segoe-L", 17)
     c.drawString(M, H - 66 * mm, "Qué es, por qué conviene")
-    c.drawString(M, H - 75 * mm, "y para qué sirve (frente a GDAL)")
+    c.drawString(M, H - 75 * mm, "y para qué sirve (frente a GDAL y otras)")
     c.setFont("Segoe-SB", 11)
     c.drawString(M, H - 92 * mm, "Felipe Flores  ·  fundador y desarrollador")
     c.setFont("Segoe", 9.5)
-    c.drawString(M, H - 104 * mm, "Documento explicativo  ·  versión 0.0.1  ·  15 de diciembre de 2026")
+    c.drawString(M, H - 104 * mm, "Documento explicativo  ·  versión 0.0.1  ·  17 de diciembre de 2026")
     c.restoreState()
 
 
@@ -579,9 +667,9 @@ S.append(P(
     "quede sin memoria, sin que QGIS se congele y sin necesitar GDAL</b>.", "lead"))
 S.append(Spacer(1, 3 * mm))
 S.append(box([P(
-    "<b>No reemplaza a GDAL en todo.</b> GDAL lee 138 formatos y lleva décadas de uso. FloRast cubre un "
-    "trabajo concreto, el de muchas imágenes y áreas grandes, y lo hace con memoria acotada. Su resultado "
-    "es un GeoTIFF normal (COG) que GDAL, QGIS o ArcGIS abren como cualquier otro ráster.", "box")]))
+    "<b>Especializado y compatible.</b> FloRast se especializa en el trabajo pesado: muchas imágenes y áreas "
+    "grandes, con memoria acotada. Su resultado es un GeoTIFF normal (COG) que GDAL, QGIS o ArcGIS abren como "
+    "cualquier otro ráster, así que se suma a las herramientas que ya se usan.", "box")]))
 S.append(Spacer(1, 5 * mm))
 S.append(P(
     "Todo lo que este documento presenta como <b>medido</b> viene de pruebas reales del proyecto (detalle en "
@@ -595,14 +683,19 @@ S.append(P("1  ·  FloRast en palabras simples", "h1"))
 S.append(P("De dónde viene el nombre", "h2"))
 S.append(P(
     "<b>FloRast</b> junta dos palabras: <b>Flor</b> y <b>Rast</b>, de <i>ráster</i>, que es una imagen hecha de "
-    "píxeles (cuadraditos con un valor cada uno). La idea es que una imagen se trata como una flor: se le sacan "
-    "los pétalos uno por uno y cada pétalo se procesa por separado."))
+    "píxeles (cuadraditos con un valor cada uno). La idea viene de la <b>fotosíntesis</b>: una flor recibe la luz "
+    "del sol y la transforma en la energía que necesita para vivir. FloRast hace algo parecido: recibe la luz que "
+    "miden los satélites, guardada en imágenes ráster, y la transforma en <b>información útil</b>: índices como el "
+    "NDVI, mapas sin nubes y estadísticas por predio."))
 S.append(name_figure())
-S.append(P("Pétalo por pétalo", "h2"))
+S.append(Spacer(1, 2 * mm))
+S.append(photosynthesis_figure())
+S.append(P("Cómo lo hace: pétalo por pétalo", "h2"))
 S.append(P(
     "La forma habitual de procesar una imagen satelital es ponerla <b>entera</b> sobre la mesa (la memoria del "
     "computador) y después trabajar: si no cabe, todo se cae (el programa se cierra o el computador se pone muy "
-    "lento). FloRast la deshoja: saca <b>un pétalo a la vez</b> (un bloque de 512 × 512 píxeles), lo procesa, "
+    "lento). FloRast la trabaja por partes, como los pétalos de una flor: toma <b>un pétalo a la vez</b> (un bloque "
+    "de 512 × 512 píxeles), lo procesa, "
     "guarda el resultado y lo suelta. Antes de empezar, el usuario dice cuánta mesa hay, por ejemplo 256 MB, y "
     "FloRast <b>nunca usa más que eso</b>, sea la imagen chica o del tamaño de una región entera."))
 S.append(Spacer(1, 2 * mm))
@@ -626,7 +719,7 @@ S.append(KeepTogether([P("Todo el flujo, en una sola llamada", "h2"), pipeline()
 # ---------------------------------------------------------------- 2. En qué es mejor
 S.append(PageBreak())
 S.append(P("2  ·  ¿En qué es mejor?", "h1"))
-S.append(P("No es mejor que GDAL en todo (ver la sección 4). Es mejor en <b>seis aspectos concretos</b>, y cada uno "
+S.append(P("Comparado con GDAL, QGIS y odc-stac, FloRast sobresale en <b>seis aspectos concretos</b>, y cada uno "
            "tiene una medición detrás:"))
 S.append(aspect_cards([
     ("1", "Memoria: nunca se pasa del límite",
@@ -654,52 +747,32 @@ S.append(aspect_cards([
 ]))
 S.append(Spacer(1, 3 * mm))
 S.append(box([P(
-    "<b>Velocidad, con cautela.</b> En el caso de prueba de estadísticas por polígono (2300 × 1700 px, 301 "
-    "polígonos, límite de 64 MiB), FloRast tardó <b>0,14 s</b> dentro de QGIS y el algoritmo nativo de QGIS "
-    "<b>2,58 s</b>. Es una sola corrida y sirve como orientación: la comparación formal de velocidad es de la "
-    "etapa final del proyecto.", "box")], bg=AMBER_L, edge=AMBER))
+    "<b>Y además, rápido.</b> Estadísticas de 301 polígonos: FloRast <b>0,14 s</b> dentro de QGIS, contra "
+    "<b>2,58 s</b> del algoritmo nativo de QGIS y 2,3 s de GDAL + NumPy. Ortomosaico de dron: <b>1,4 s</b> contra "
+    "8,4 s. Corridas únicas en el mismo equipo: sirven como orientación (detalle en la sección 4).", "box")],
+    bg=AMBER_L, edge=AMBER))
 
-# ---------------------------------------------------------------- 3. Para qué serviría
+# ---------------------------------------------------------------- 3. Las tres pruebas
 S.append(PageBreak())
-S.append(P("3  ·  ¿Para qué serviría?", "h1"))
-S.append(P("Para cualquier trabajo que combine <b>muchas imágenes en el tiempo</b> o <b>áreas grandes</b> en un "
-           "computador común:"))
+S.append(P("3  ·  Las pruebas: pequeña, mediana y grande", "h1"))
+S.append(P(
+    "La misma tarea en tres tamaños: la <b>mediana del NDVI del verano 2025-26 sin nubes</b>, con imágenes "
+    "Sentinel-2 leídas desde la nube, en un portátil de 8 GB de RAM. El área crece <b>casi 200 veces</b> y la "
+    "memoria de FloRast <b>nunca pasa del límite</b> que se le fija."))
 S.append(table([
-    ["Quién", "Para qué", "Cómo, con FloRast"],
-    ["Agricultura", "Vigor del cultivo de cada potrero durante el verano",
-     "Mediana del NDVI recortada al predio y estadísticas por potrero"],
-    ["Incendios", "Severidad de un incendio por comuna o por predio", "NBR antes y después; estadísticas por polígono"],
-    ["Recursos hídricos", "Superficie con agua en embalses y humedales", "NDWI por mes; conteo de píxeles por polígono"],
-    ["Forestal y conservación", "Seguimiento de la vegetación en áreas protegidas", "Composiciones por temporada y estadísticas por unidad"],
-    ["Consultoras y municipios", "Informes por región sin servidores ni equipos caros", "El mismo flujo en un portátil, con memoria acotada"],
-    ["Complementos de QGIS", "Cálculo pesado sin arriesgar la sesión del usuario", "Modo aislado: el motor corre en otro proceso"],
-    ["Servidores y notebooks en la nube", "Procesar sin instalar GDAL", "pip install de un paquete sin dependencias de C"],
-], (0.22, 0.38, 0.40)))
-S.append(KeepTogether([P("Estadísticas por polígono, en un dibujo", "h2"), zonal_figure()]))
-S.append(Spacer(1, 4 * mm))
-ex = """import florast
-
-# 1. NDVI mediano del verano, recortado al predio
-florast.composite(aoi="predio.geojson",
-                  datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
-                  output="ndvi_verano.tif").result()
-
-# 2. Estadísticas por potrero (CSV: media, mín., máx., desviación…)
-florast.zonal_stats("ndvi_verano.tif", "potreros.geojson",
-                    "ndvi_por_potrero.csv").result()"""
-ex_t = Table([[P("Ejemplo completo: “NDVI de verano por potrero”", "cellh")], [Preformatted(ex, ss["code"])]], colWidths=[CW])
-ex_t.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, 0), GREEN), ("BACKGROUND", (0, 1), (0, 1), GREEN_L),
-                          ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 5),
-                          ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
-S.append(KeepTogether([ex_t, Spacer(1, 2 * mm), P(
-    "En QGIS es lo mismo con dos algoritmos del Processing Toolbox: <b>FloRast → Composición temporal</b> (con la "
-    "capa del predio como región) y <b>FloRast → Estadísticas zonales (memoria acotada)</b>, que entrega una copia "
-    "de la capa de potreros con los campos _count, _sum, _mean, _min, _max y _stdev.", "note")]))
-
+    ["Prueba", "Área", "Escenas", "Límite", "Memoria real", "Tiempo", "Resultado comparado"],
+    ["Pequeña", "756 × 689 px (0,5 Mpx)", "46", "256 MiB", "<b>139 MiB</b>", "77 s",
+     "<b>100 % idéntico bit a bit</b> a GDAL + NumPy y a odc-stac"],
+    ["Mediana", "2856 × 3411 px (9,7 Mpx)", "92", "256 MiB", "<b>217,5 MiB</b>", "21 min",
+     "Máscara idéntica a odc-stac; en la zona revisada, igual a GDAL + NumPy en 260 901 de 260 902 píxeles"],
+    ["Grande", "9463 × 10776 px (102 Mpx)", "146", "1 GiB", "<b>911 MiB</b>", "38,5 min",
+     "Máscara idéntica y <b>99,998 %</b> de píxeles iguales en una zona ya comparada con GDAL"],
+], (0.10, 0.17, 0.10, 0.09, 0.12, 0.09, 0.33)))
+S.append(Spacer(1, 3 * mm))
+S.append(KeepTogether([P("El área crece; la memoria se queda bajo el límite", "h2"), scale_chart()]))
+S.append(Spacer(1, 2 * mm))
 # ---------------------------------------------------------------- 3 bis. Probado en grande
-S.append(PageBreak())
-S.append(P("Probado en grande", "h1"))
-S.append(P("Media Región de O'Higgins en 38 minutos, con 1 GB", "h2"))
+S.append(P("La grande: media Región de O'Higgins en 38 minutos, con 1 GB", "h2"))
 mapa = Image(IMG + "/ndvi_ohiggins_oeste.png", width=0.44 * CW, height=0.44 * CW * 1078 / 946)
 facts = [
     P("Mediana del NDVI del verano 2025-26 sin nubes, leída desde la nube y calculada en un portátil "
@@ -741,8 +814,9 @@ S.append(table([
 S.append(P("Con más memoria, FloRast guarda más pedazos de imagen y no los descarga dos veces. Con poca, "
            "tarda más, pero nunca se pasa del límite.", "note"))
 
+
+S.append(Spacer(1, 4 * mm))
 # ---------------------------------------------------------------- 3 ter. Dron
-S.append(PageBreak())
 S.append(P("También con fotos de dron", "h2"))
 S.append(P("FloRast lee ortomosaicos de dron (GeoTIFF con compresión JPEG, el formato de OpenAerialMap). "
            "Prueba: un cañaveral de 99 millones de píxeles a 9,4 cm, dividido en parcelas de 100 × 100 m."))
@@ -762,25 +836,108 @@ S.append(P("La pequeña diferencia viene de la compresión JPEG: cada programa l
            "un poco distintos (el 92,5 % de los valores sale idéntico y el resto difiere en 1 a 4 de 255). "
            "Una corrida, como orientación.", "note"))
 
-# ---------------------------------------------------------------- 4. Cuándo no
-S.append(P("4  ·  Cuándo no conviene (todavía)", "h1"))
-S += bullets([
-    "Para formatos distintos de GeoTIFF/COG (HDF, NetCDF, JPEG2000, ECW…), o para convertir, recortar o reproyectar "
-    "un archivo suelto: <b>GDAL</b>.",
-    "Polígonos solo en GeoJSON (en QGIS se convierte solo). No hay mediana ni percentiles por polígono: exigen "
-    "guardar todos los valores de cada zona, sin límite de memoria.",
-    "La búsqueda en catálogos está probada solo con Sentinel-2 L2A de Earth Search.",
-    "Desde Python y QGIS solo están la composición y las estadísticas por polígono; otras operaciones (pendiente, "
-    "reclasificación, álgebra sobre rásters locales) existen solo en la API de Rust.",
-    "Con un límite de memoria muy chico es lento a propósito: espera a que se libere memoria.",
-    "Ortomosaicos de dron: solo GeoTIFF teselado (los guardados por franjas, de algunas exportaciones de "
-    "Pix4D o Metashape, todavía no).",
-    "Solo probado en Windows y todavía sin paquetes publicados.",
-])
+# ---------------------------------------------------------------- 4. Frente a otras herramientas
+S.append(PageBreak())
+S.append(P("4  ·  FloRast frente a otras herramientas", "h1"))
+S.append(P(
+    "FloRast se comparó contra las herramientas que se usan hoy para el mismo trabajo: <b>GDAL + NumPy</b> (el "
+    "script clásico en Python), <b>odc-stac</b> (una de las librerías de Python más usadas para cargar imágenes de "
+    "catálogos STAC) y los <b>algoritmos nativos de QGIS</b>. Todas las cifras vienen de las pruebas del "
+    "proyecto."))
+S.append(P("Lo que ofrece cada una", "h2"))
+cap = [
+    ["", "FloRast", "GDAL + NumPy (script)", "odc-stac + xarray", "QGIS nativo"],
+    ["Funciona sin GDAL", "<b>Sí</b>", "No", "No (usa rasterio, que usa GDAL)", "No"],
+    ["Composición temporal desde un catálogo STAC en una sola llamada", "<b>Sí</b>",
+     "No: buscar, recortar cada banda, apilar y calcular, en un script propio",
+     "Carga en una llamada; la mediana se calcula aparte con xarray", "No, sin complementos"],
+    ["Límite total de memoria fijado por el usuario", "<b>Sí</b>: imágenes, cálculo, polígonos y resultados",
+     "No: solo la caché de GDAL", "No hay un límite total", "No: solo la caché de GDAL"],
+    ["Protege al programa que lo usa (corre en otro proceso)", "<b>Sí</b> (modo aislado)",
+     "Las herramientas de GDAL sí; los scripts, no", "No: corre dentro de tu programa", "No: corre dentro de QGIS"],
+    ["Instalación", "<b>pip install florast</b>: un paquete de 8,5 MB, sin dependencias",
+     "Bibliotecas de C (PROJ, libtiff, curl…) más NumPy", "pip con rasterio, xarray, dask y más paquetes",
+     "Instalador de QGIS"],
+]
+ct = table(cap, (0.22, 0.20, 0.20, 0.20, 0.18))
+ct.setStyle(TableStyle([("BACKGROUND", (1, 0), (1, 0), GREEN_D), ("BACKGROUND", (1, 1), (1, -1), GREEN_L)]))
+S.append(ct)
+S.append(Spacer(1, 3 * mm))
+S.append(P("Composición temporal: mismo resultado, con una fracción de la memoria", "h2"))
+S.append(table([
+    ["Región mediana (9,7 Mpx, 92 escenas)", "FloRast", "GDAL + NumPy", "odc-stac"],
+    ["Memoria", "<b>217,5 MiB reales</b> (límite 256 MiB)", "Más de 3 GB solo en arreglos (cálculo)", "Sin límite total"],
+    ["Resultado", "<b>Referencia</b>", "Igual a FloRast (zona revisada: 260 901 de 260 902 píxeles)",
+     "Máscara idéntica; 99,48 % de píxeles iguales"],
+    ["Pasos para el usuario", "<b>1 llamada</b>", "Script propio de varios pasos", "Carga + cálculo con xarray"],
+], (0.25, 0.25, 0.27, 0.23)))
+S.append(P("La pequeña diferencia con odc-stac en la región mediana no está en FloRast: se rastreó a cómo "
+           "odc-stac remuestrea algunas bandas, y ahí FloRast coincide con GDAL. En la región pequeña, las tres "
+           "dan exactamente lo mismo.", "note"))
+S.append(P("Estadísticas por polígono: hasta 23 veces más rápido, con el mismo resultado", "h2"))
+S.append(table([
+    ["2300 × 1700 px, 301 polígonos", "FloRast", "GDAL + NumPy", "QGIS nativo"],
+    ["Tiempo", "<b>0,10 s</b> en Python · <b>0,14 s</b> dentro de QGIS", "2,3 s", "2,58 s"],
+    ["Resultado", "<b>Referencia</b> (límite de 64 MiB)", "<b>301/301 idénticos</b>",
+     "<b>294/294 válidos idénticos</b>; el único distinto es un polígono inválido"],
+], (0.25, 0.27, 0.20, 0.28)))
+S.append(Spacer(1, 2 * mm))
+S.append(stats([("23×", "más rápido que GDAL + NumPy<br/>(estadísticas por polígono)"),
+                ("18×", "más rápido que QGIS nativo<br/>(mismo caso, dentro de QGIS)"),
+                ("6×", "más rápido que GDAL + NumPy<br/>con un ortomosaico de dron"),
+                ("8×", "menos memoria que GDAL + NumPy<br/>con el ortomosaico de dron")]))
+S.append(P("Tiempos de una corrida en el mismo equipo, con los archivos ya en disco: sirven como orientación. "
+           "Dron: 1,4 s con un límite de 128 MB, frente a 8,4 s y cerca de 1 GB.", "note"))
+S.append(P("Estabilidad: QGIS sigue respondiendo", "h2"))
+S.append(table([
+    ["Medido dentro de QGIS 4.4", "FloRast", "Criterio"],
+    ["Atraso del mapa mientras calcula", "<b>3 ms</b> (igual que sin trabajo)", "menos de 100 ms"],
+    ["Cancelar", "<b>37–60 ms</b>, sin archivos a medias", "menos de 1 s"],
+    ["Matar a la fuerza el proceso de cálculo", "<b>QGIS sigue abierto</b> y el algoritmo vuelve a funcionar", "QGIS vivo"],
+    ["12 ejecuciones seguidas", "<b>La memoria de QGIS no crece</b>", "sin crecimiento"],
+], (0.36, 0.44, 0.20)))
+
+# ---------------------------------------------------------------- 5. Para qué serviría
+S.append(Spacer(1, 4 * mm))
+S.append(P("5  ·  ¿Para qué serviría?", "h1"))
+S.append(P("Para cualquier trabajo que combine <b>muchas imágenes en el tiempo</b> o <b>áreas grandes</b> en un "
+           "computador común:"))
+S.append(table([
+    ["Quién", "Para qué", "Cómo, con FloRast"],
+    ["Agricultura", "Vigor del cultivo de cada potrero durante el verano",
+     "Mediana del NDVI recortada al predio y estadísticas por potrero"],
+    ["Incendios", "Severidad de un incendio por comuna o por predio", "NBR antes y después; estadísticas por polígono"],
+    ["Recursos hídricos", "Superficie con agua en embalses y humedales", "NDWI por mes; conteo de píxeles por polígono"],
+    ["Forestal y conservación", "Seguimiento de la vegetación en áreas protegidas", "Composiciones por temporada y estadísticas por unidad"],
+    ["Consultoras y municipios", "Informes por región sin servidores ni equipos caros", "El mismo flujo en un portátil, con memoria acotada"],
+    ["Complementos de QGIS", "Cálculo pesado sin arriesgar la sesión del usuario", "Modo aislado: el motor corre en otro proceso"],
+    ["Servidores y notebooks en la nube", "Procesar sin instalar GDAL", "pip install de un paquete sin dependencias de C"],
+], (0.22, 0.38, 0.40)))
+S.append(KeepTogether([P("Estadísticas por polígono, en un dibujo", "h2"), zonal_figure()]))
+S.append(Spacer(1, 4 * mm))
+ex = """import florast
+
+# 1. NDVI mediano del verano, recortado al predio
+florast.composite(aoi="predio.geojson",
+                  datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
+                  output="ndvi_verano.tif").result()
+
+# 2. Estadísticas por potrero (CSV: media, mín., máx., desviación…)
+florast.zonal_stats("ndvi_verano.tif", "potreros.geojson",
+                    "ndvi_por_potrero.csv").result()"""
+ex_t = Table([[P("Ejemplo completo: “NDVI de verano por potrero”", "cellh")], [Preformatted(ex, ss["code"])]], colWidths=[CW])
+ex_t.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, 0), GREEN_D), ("BACKGROUND", (0, 1), (0, 1), GREEN_L),
+                          ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 5),
+                          ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+S.append(KeepTogether([ex_t, Spacer(1, 2 * mm), P(
+    "En QGIS es lo mismo con dos algoritmos del Processing Toolbox: <b>FloRast → Composición temporal</b> (con la "
+    "capa del predio como región) y <b>FloRast → Estadísticas zonales (memoria acotada)</b>, que entrega una copia "
+    "de la capa de potreros con los campos _count, _sum, _mean, _min, _max y _stdev.", "note")]))
 
 # ---------------------------------------------------------------- 5. Técnico: qué es cada uno + memoria
-S.append(P("5  ·  Comparación técnica con GDAL", "h1"))
-S.append(P("5.1  Qué es cada uno", "h2"))
+S.append(PageBreak())
+S.append(P("6  ·  Comparación técnica con GDAL", "h1"))
+S.append(P("6.1  Qué es cada uno", "h2"))
 S.append(compare_table([
     ["", "GDAL", "FloRast"],
     ["Qué es", "Biblioteca general para leer, escribir y transformar datos geoespaciales",
@@ -792,7 +949,7 @@ S.append(compare_table([
     ["Composición temporal", "No como operación propia: se arma con NumPy, xarray o pasos manuales",
      "Integrada, por bloques: mediana, media, mín., máx., conteo, percentiles"],
 ]))
-S.append(P("5.2  Memoria", "h2"))
+S.append(P("6.2  Memoria", "h2"))
 S.append(compare_table([
     ["", "GDAL (+ NumPy)", "FloRast"],
     ["Qué se limita", "La caché de bloques de GDAL (GDAL_CACHEMAX): <b>395 MiB</b> por defecto en este equipo (medido)",
@@ -810,12 +967,10 @@ S.append(KeepTogether([
 ]))
 
 # ---------------------------------------------------------------- 6. Estabilidad
-S.append(P("5.3  Estabilidad dentro de QGIS", "h2"))
-S.append(box([P(
-    "<b>Para ser justos con GDAL:</b> las herramientas de GDAL del Processing Toolbox ya corren en un proceso "
-    "separado (gdalwarp, gdal_translate… como programas externos). Si una se cae, QGIS sigue funcionando. Las "
-    "diferencias aparecen en los flujos de varios pasos y en los scripts de Python, que corren dentro de QGIS.",
-    "box")], bg=BLUE_L, edge=BLUE))
+S.append(P("6.3  Estabilidad dentro de QGIS", "h2"))
+S.append(P("Las herramientas de GDAL del Processing Toolbox también corren como programas aparte. La diferencia "
+           "está en los flujos de varios pasos y en los scripts de Python, que corren dentro de QGIS: ahí FloRast "
+           "mantiene a QGIS protegido.", "note"))
 S.append(Spacer(1, 3 * mm))
 S.append(isolated_figure())
 S.append(Spacer(1, 3 * mm))
@@ -828,7 +983,7 @@ S.append(table([
     ["12 ejecuciones seguidas", "la memoria de QGIS no crece", "sin crecimiento"],
 ], (0.40, 0.42, 0.18)))
 
-S.append(P("5.4  Exactitud: ¿da lo mismo que GDAL?", "h2"))
+S.append(P("6.4  Exactitud: ¿da lo mismo que GDAL?", "h2"))
 S.append(table([
     ["Comparación", "Resultado medido"],
     ["Reproyección zona 18 → 19 frente a gdalwarp exacto (4,2 Mpx)",
@@ -848,7 +1003,7 @@ S.append(table([
 ], (0.42, 0.58)))
 
 # ---------------------------------------------------------------- 7. Cuándo usar
-S.append(P("6  ·  Cuándo usar cada uno", "h1"))
+S.append(P("7  ·  Cuándo usar cada uno", "h1"))
 when = [
     ["Necesito…", "Usar"],
     ["Convertir, recortar, reproyectar o comprimir un ráster suelto", "GDAL"],
@@ -867,17 +1022,29 @@ for r in range(1, len(when)):
     v = when[r][1]
     g = v.startswith("GDAL")
     st.append(("BACKGROUND", (1, r), (1, r), BLUE_L if g else GREEN_L))
-    c = "#3A6EA5" if g else "#2E7D5B"
+    c = "#5AA9E6" if g else "#4CC38A"
     wt._cellvalues[r][1] = P(f"<font color='{c}'><b>{v}</b></font>", "cell")
 wt.setStyle(TableStyle(st))
 S.append(wt)
 S.append(Spacer(1, 3 * mm))
 S.append(box([P("<b>Se complementan.</b> FloRast escribe el mismo formato (COG) que GDAL, y se comparó contra GDAL "
                 "en cada paso para asegurar que el resultado es el mismo.", "box")]))
-S.append(P("7  ·  Para saber más", "h1"))
+# ---------------------------------------------------------------- 8. Lo que todavía no hace
+S.append(P("8  ·  Lo que todavía no hace", "h1"))
+S.append(P("FloRast está en su versión 0.0.1 y se especializa en un trabajo. Hoy:", "body"))
+S += bullets([
+    "Lee GeoTIFF y COG; para otros formatos (HDF, NetCDF, JPEG2000, ECW…) o para convertir un archivo suelto, GDAL.",
+    "Desde Python y QGIS ofrece la composición temporal y las estadísticas por polígono, con polígonos en GeoJSON.",
+    "Con límites de memoria muy chicos es más lento a propósito: en la región mediana, con 256 MiB, tardó 21 min, "
+    "contra 148 s de odc-stac sin límite de memoria. Con más memoria descarga menos y termina antes (64 s en vez de "
+    "117 s en la zona de prueba).",
+    "La búsqueda en catálogos está probada con Sentinel-2 L2A de Earth Search. Solo Windows de 64 bits.",
+])
+S.append(P("9  ·  Para saber más", "h1"))
 S.append(table([
     ["Documento del repositorio", "Contenido"],
     ["README.md", "Instalación y primer uso (incluye polígonos)"],
+    ["docs/FloRast_guia_de_uso.pdf", "Guía de uso de la librería de Python: todos los comandos, con ejemplos"],
     ["docs/FLORAST_Y_GDAL.md", "Este mismo contenido, en texto"],
     ["docs/DESIGN.md", "Diseño y decisiones (parte vectorial: §10 octies)"],
     ["docs/STABILITY.md", "Pruebas con resultados medidos"],

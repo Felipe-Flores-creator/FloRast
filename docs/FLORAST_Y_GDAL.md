@@ -1,4 +1,4 @@
-# ¿Qué es FloRast, por qué conviene y en qué se diferencia de GDAL?
+# ¿Qué es FloRast, por qué conviene y en qué se diferencia de GDAL y otras herramientas?
 
 Este documento explica, primero en palabras simples, qué es FloRast, en qué es mejor y para qué
 sirve; después lo compara con GDAL punto por punto. Distingue siempre entre lo **medido** en este
@@ -15,13 +15,18 @@ Windows 11 con QGIS 4.4.0 (GDAL 3.13.3).
 desde Python o desde QGIS, como un algoritmo más del Processing Toolbox.
 
 **De dónde viene el nombre.** FloRast junta dos palabras: **Flor** y **Rast**, de *ráster* (una
-imagen hecha de píxeles, cuadraditos con un valor cada uno). La idea es que una imagen se trata como
-una flor a la que se le sacan los pétalos uno por uno, y cada pétalo se procesa por separado.
+imagen hecha de píxeles, cuadraditos con un valor cada uno). La idea viene de la **fotosíntesis**:
+una flor recibe la luz del sol y la transforma en la energía que necesita para vivir. FloRast hace
+algo parecido: recibe la luz que miden los satélites, guardada en imágenes ráster, y la transforma
+en **información útil**: índices como el NDVI, mapas sin nubes y estadísticas por predio. Y hay una
+coincidencia: el NDVI, el índice que más calcula FloRast, se usa justamente para medir qué tan activa
+está la vegetación, es decir, cuánta fotosíntesis está haciendo.
 
-**La idea central: pétalo por pétalo.** La forma habitual de procesar una imagen satelital es
+**Cómo lo hace: pétalo por pétalo.** La forma habitual de procesar una imagen satelital es
 ponerla entera sobre la mesa (la memoria del computador) y después trabajar; si no cabe, todo se cae
-(el programa se cierra o el computador se pone lento). FloRast la deshoja: saca **un pétalo a la
-vez** (un bloque de 512 × 512 píxeles), lo procesa, guarda el resultado y lo suelta. Antes de
+(el programa se cierra o el computador se pone lento). FloRast la trabaja por partes, como los
+pétalos de una flor: toma **un pétalo a la vez** (un bloque de 512 × 512 píxeles), lo procesa,
+guarda el resultado y lo suelta. Antes de
 empezar, el usuario dice cuánta mesa hay (por ejemplo, 256 MB) y FloRast **nunca usa más que eso**,
 sea la imagen chica o del tamaño de una región entera.
 
@@ -40,7 +45,7 @@ escribe GeoTIFF/COG, que GDAL, QGIS, ArcGIS y cualquier SIG abren normalmente.
 
 ## 2. ¿En qué es mejor?
 
-No es mejor que GDAL en todo (ver la sección 4). Es mejor en **seis aspectos concretos**, y en cada
+Comparado con GDAL, QGIS y odc-stac, FloRast sobresale en **seis aspectos concretos**, y en cada
 uno hay una medición que lo respalda:
 
 | Aspecto | En palabras simples | Lo medido |
@@ -52,11 +57,102 @@ uno hay una medición que lo respalda:
 | **5. Mismo resultado que GDAL** | No hay que elegir entre cuidar la memoria y la exactitud | Composición: **100 % idéntica bit a bit** a GDAL + NumPy. Estadísticas zonales: **301/301 polígonos idénticos** a GDAL + NumPy y **294/294** (válidos) a QGIS |
 | **6. No necesita GDAL** | Se instala como un paquete de Python de 8 MB, sin bibliotecas de C | Funciona en un Python sin GDAL; en QGIS convive con el GDAL de QGIS |
 
-Además, en el caso de prueba de estadísticas zonales (2300 × 1700 px, 301 polígonos, límite de
-64 MiB), FloRast tardó **0,14 s** dentro de QGIS y el algoritmo nativo de QGIS **2,58 s** (una
-corrida, como orientación; la comparación formal de velocidad es de la Fase 6).
+**Y además, rápido.** Estadísticas de 301 polígonos: FloRast **0,14 s** dentro de QGIS, contra
+**2,58 s** del algoritmo nativo de QGIS y 2,3 s de GDAL + NumPy. Ortomosaico de dron: **1,4 s** contra
+8,4 s. Corridas únicas en el mismo equipo: sirven como orientación (detalle en la sección 4).
 
-## 3. ¿Para qué serviría?
+## 3. Las pruebas: pequeña, mediana y grande
+
+La misma tarea en tres tamaños: la **mediana del NDVI del verano 2025-26 sin nubes**, con imágenes
+Sentinel-2 leídas desde la nube, en un portátil de 8 GB de RAM. El área crece **casi 200 veces** y la
+memoria de FloRast **nunca pasa del límite** que se le fija.
+
+| Prueba | Área | Escenas | Límite | Memoria real | Tiempo | Resultado comparado |
+|---|---|---|---|---|---|---|
+| Pequeña | 756 × 689 px (0,5 Mpx) | 46 | 256 MiB | **139 MiB** | 77 s | **100 % idéntico bit a bit** a GDAL + NumPy y a odc-stac |
+| Mediana | 2856 × 3411 px (9,7 Mpx) | 92 | 256 MiB | **217,5 MiB** | 21 min | Máscara idéntica a odc-stac; en la zona revisada, igual a GDAL + NumPy en 260 901 de 260 902 píxeles |
+| Grande | 9463 × 10776 px (102 Mpx) | 146 | 1 GiB | **911 MiB** | 38,5 min | Máscara idéntica y **99,998 %** de píxeles iguales en una zona ya comparada con GDAL |
+
+### La grande: media Región de O'Higgins en 38 minutos con 1 GB
+
+La mediana del NDVI del verano 2025-26 sobre la **mitad oeste de la Región de O'Higgins**
+(91 × 105 km, **102 millones de píxeles**, 146 escenas Sentinel-2, dos zonas UTM), leída desde la
+nube, tardó **38,5 minutos** en un portátil, con un límite de 1 GB: el uso real de memoria llegó a
+911 MB y nunca pasó del límite. Una zona de esa salida que ya se había comparado contra GDAL dio la
+misma máscara y el 99,998 % de los píxeles idénticos.
+
+### Tú eliges memoria y velocidad
+
+```python
+motor = florast.Engine(profile="ahorro")       # 256 MB y 2 núcleos: deja el equipo libre
+motor = florast.Engine(profile="equilibrado")  # por defecto
+motor = florast.Engine(profile="rapido")       # más memoria para no descargar dos veces lo mismo
+motor = florast.Engine(memory_mib=1024, threads=4)   # o números exactos
+```
+
+Más memoria significa menos descargas repetidas y menos tiempo. Medido en la misma zona: con
+512 MB tardó 117 s y bajó 2,5 GB; con 1 GB, 64 s y 0,6 GB, con el mismo resultado píxel a píxel.
+
+### También con fotos de dron
+
+FloRast lee ortomosaicos de dron guardados como GeoTIFF teselado con compresión JPEG, el formato
+habitual en OpenAerialMap. Probado con un cañaveral en Uberaba, Brasil (99 millones de píxeles a
+9,4 cm, CC-BY 4.0, GJS Consultoria e Projetos): estadísticas de 105 parcelas de 100 × 100 m en
+**1,4 s con 128 MB**; el mismo cálculo con GDAL + NumPy tardó 8,4 s y cargó ≈ 1 GB. El conteo de
+píxeles por parcela es idéntico; la media difiere a lo más 0,24 %, porque cada programa descomprime
+JPEG con redondeos un poco distintos (el 92,5 % de los valores sale idéntico).
+
+## 4. FloRast frente a otras herramientas
+
+FloRast se comparó contra las herramientas que se usan hoy para el mismo trabajo: **GDAL + NumPy**
+(el script clásico en Python), **odc-stac** (una de las librerías de Python más usadas para cargar
+imágenes de catálogos STAC) y los **algoritmos nativos de QGIS**. Todas las cifras vienen de las
+pruebas del proyecto (`BENCHMARKS.md`, `STABILITY.md`, `DESIGN.md`).
+
+### Lo que ofrece cada una
+
+| | FloRast | GDAL + NumPy (script) | odc-stac + xarray | QGIS nativo |
+|---|---|---|---|---|
+| Funciona sin GDAL | **Sí** | No | No (usa rasterio, que usa GDAL) | No |
+| Composición temporal desde un catálogo STAC en una sola llamada | **Sí** | No: buscar, recortar cada banda, apilar y calcular, en un script propio | Carga en una llamada; la mediana se calcula aparte con xarray | No, sin complementos |
+| Límite total de memoria fijado por el usuario | **Sí**: imágenes, cálculo, polígonos y resultados | No: solo la caché de GDAL | No hay un límite total | No: solo la caché de GDAL |
+| Protege al programa que lo usa (corre en otro proceso) | **Sí** (modo aislado) | Las herramientas de GDAL sí; los scripts, no | No: corre dentro de tu programa | No: corre dentro de QGIS |
+| Instalación | **`pip install florast`**: un paquete de 8,5 MB, sin dependencias | Bibliotecas de C (PROJ, libtiff, curl…) más NumPy | pip con rasterio, xarray, dask y más paquetes | Instalador de QGIS |
+
+### Composición temporal: mismo resultado, con una fracción de la memoria
+
+| Región mediana (9,7 Mpx, 92 escenas) | FloRast | GDAL + NumPy | odc-stac |
+|---|---|---|---|
+| Memoria | **217,5 MiB reales** (límite 256 MiB) | Más de 3 GB solo en arreglos (cálculo) | Sin límite total |
+| Resultado | **Referencia** | Igual a FloRast (zona revisada: 260 901 de 260 902 píxeles) | Máscara idéntica; 99,48 % de píxeles iguales |
+| Pasos para el usuario | **1 llamada** | Script propio de varios pasos | Carga + cálculo con xarray |
+
+La pequeña diferencia con odc-stac en la región mediana no está en FloRast: se rastreó a cómo
+odc-stac remuestrea algunas bandas, y ahí FloRast coincide con GDAL. En la región pequeña, las tres
+dan exactamente lo mismo.
+
+### Estadísticas por polígono: hasta 23 veces más rápido, con el mismo resultado
+
+| 2300 × 1700 px, 301 polígonos | FloRast | GDAL + NumPy | QGIS nativo |
+|---|---|---|---|
+| Tiempo | **0,10 s** en Python · **0,14 s** dentro de QGIS | 2,3 s | 2,58 s |
+| Resultado | **Referencia** (límite de 64 MiB) | **301/301 idénticos** | **294/294 válidos idénticos**; el único distinto es un polígono inválido |
+
+En resumen: **23 veces** más rápido que GDAL + NumPy y **18 veces** más rápido que QGIS nativo en
+estadísticas por polígono; con el ortomosaico de dron, **6 veces** más rápido que GDAL + NumPy y con
+**8 veces** menos memoria (1,4 s con un límite de 128 MB, frente a 8,4 s y cerca de 1 GB). Tiempos de
+una corrida en el mismo equipo, con los archivos ya en disco: sirven como orientación.
+
+### Estabilidad: QGIS sigue respondiendo
+
+| Medido dentro de QGIS 4.4 | FloRast | Criterio |
+|---|---|---|
+| Atraso del mapa mientras calcula | **3 ms** (igual que sin trabajo) | menos de 100 ms |
+| Cancelar | **37–60 ms**, sin archivos a medias | menos de 1 s |
+| Matar a la fuerza el proceso de cálculo | **QGIS sigue abierto** y el algoritmo vuelve a funcionar | QGIS vivo |
+| 12 ejecuciones seguidas | **La memoria de QGIS no crece** | sin crecimiento |
+
+## 5. ¿Para qué serviría?
 
 Para cualquier trabajo que combine **muchas imágenes en el tiempo** o **áreas grandes** en un
 computador común, por ejemplo un portátil de 8 GB:
@@ -85,52 +181,11 @@ florast.zonal_stats("ndvi_verano.tif", "potreros.geojson", "ndvi_por_potrero.csv
 En QGIS: **FloRast → Composición temporal** (con la capa del predio como región) y luego
 **FloRast → Estadísticas zonales (memoria acotada)**.
 
-### Probado en grande: media Región de O'Higgins en 38 minutos con 1 GB
-
-La mediana del NDVI del verano 2025-26 sobre la **mitad oeste de la Región de O'Higgins**
-(91 × 105 km, **102 millones de píxeles**, 146 escenas Sentinel-2, dos zonas UTM), leída desde la
-nube, tardó **38,5 minutos** en un portátil, con un límite de 1 GB: el uso real de memoria llegó a
-911 MB y nunca pasó del límite. Una zona de esa salida que ya se había comparado contra GDAL dio la
-misma máscara y el 99,998 % de los píxeles idénticos.
-
-### Ortomosaicos de dron
-
-FloRast lee ortomosaicos de dron guardados como GeoTIFF teselado con compresión JPEG, el formato
-habitual en OpenAerialMap. Probado con un cañaveral en Uberaba, Brasil (99 millones de píxeles a
-9,4 cm, CC-BY 4.0, GJS Consultoria e Projetos): estadísticas de 105 parcelas de 100 × 100 m en
-**1,4 s con 128 MB**; el mismo cálculo con GDAL + NumPy tardó 8,4 s y cargó ≈ 1 GB. El conteo de
-píxeles por parcela es idéntico; la media difiere a lo más 0,24 %, porque cada programa descomprime
-JPEG con redondeos un poco distintos (el 92,5 % de los valores sale idéntico).
-
-### Tú eliges memoria y velocidad
-
-```python
-motor = florast.Engine(profile="ahorro")       # 256 MB y 2 núcleos: deja el equipo libre
-motor = florast.Engine(profile="equilibrado")  # por defecto
-motor = florast.Engine(profile="rapido")       # más memoria para no descargar dos veces lo mismo
-motor = florast.Engine(memory_mib=1024, threads=4)   # o números exactos
-```
-
-Más memoria significa menos descargas repetidas y menos tiempo. Medido en la misma zona: con
-512 MB tardó 117 s y bajó 2,5 GB; con 1 GB, 64 s y 0,6 GB, con el mismo resultado píxel a píxel.
-
-## 4. Cuándo no conviene (todavía)
-
-- Para formatos distintos de GeoTIFF/COG (HDF, NetCDF, JPEG2000, ECW…), o para convertir, recortar
-  o reproyectar un archivo suelto: GDAL.
-- Polígonos solo en GeoJSON (en QGIS se convierte solo). No hay mediana ni percentiles por
-  polígono: exigen guardar todos los valores de cada zona, sin límite de memoria.
-- La búsqueda en catálogos está probada solo con Sentinel-2 L2A de Earth Search.
-- Desde Python y QGIS solo están la composición y las estadísticas zonales; las demás operaciones
-  (pendiente, reclasificación, álgebra sobre rásters locales) existen solo en la API de Rust.
-- Con un límite de memoria muy chico es lento a propósito (espera a que se libere memoria).
-- Solo probado en Windows y sin paquetes publicados todavía.
-
 ---
 
 # Comparación técnica con GDAL
 
-## 5. El problema
+## 6. El problema
 
 Un ejemplo real del proyecto (el "caso emblemático"): la mediana del NDVI del verano 2025-2026
 (diciembre a febrero) sobre la Región de O'Higgins, sin nubes.
@@ -170,9 +225,9 @@ print(job.result())               # o job.cancel() en cualquier momento
 En QGIS, lo mismo está en el Processing Toolbox como **FloRast → Composición temporal de índice
 espectral (Sentinel-2)**.
 
-## 6. Comparación con GDAL, punto por punto
+## 7. Comparación con GDAL, punto por punto
 
-### 6.1 Qué es cada uno
+### 7.1 Qué es cada uno
 
 | | GDAL | FloRast |
 |---|---|---|
@@ -187,7 +242,7 @@ Conclusión: para convertir formatos, recortar, reproyectar un archivo o cualqui
 general, **GDAL es la herramienta correcta**. FloRast apunta al trabajo de muchas escenas en la
 nube combinadas en el tiempo.
 
-### 6.2 Memoria
+### 7.2 Memoria
 
 | | GDAL (+ NumPy) | FloRast |
 |---|---|---|
@@ -208,7 +263,7 @@ Partir el trabajo en bloques también se puede hacer con GDAL y un script propio
 justamente lo que FloRast automatiza: calcula cuánta memoria necesita cada bloque, incluidas las
 lecturas de varias escenas reproyectadas, y no lanza un bloque si no cabe.
 
-### 6.3 Estabilidad dentro de QGIS
+### 7.3 Estabilidad dentro de QGIS
 
 Aquí hay que ser justos con GDAL. **Las herramientas de GDAL del Processing Toolbox de QGIS ya
 corren en un proceso separado**: QGIS lanza `gdalwarp`, `gdal_translate`, etc. como programas
@@ -235,7 +290,7 @@ FloRast calcula:
 | Matar a la fuerza el proceso trabajador | QGIS sigue funcionando y muestra un error claro; el algoritmo vuelve a funcionar después |
 | 12 ejecuciones seguidas en la misma sesión | la memoria de QGIS no crece |
 
-### 6.4 Exactitud: ¿da lo mismo que GDAL?
+### 7.4 Exactitud: ¿da lo mismo que GDAL?
 
 Sí, y se comprobó contra GDAL en cada paso (`DESIGN.md` §10 sexies):
 
@@ -255,7 +310,7 @@ Dos detalles:
   casos de empate exacto pueden elegir el píxel vecino; es la causa de esos pocos píxeles
   distintos con vecino más cercano.
 
-### 6.5 Velocidad
+### 7.5 Velocidad
 
 **Todavía no hay una comparación formal de velocidad con GDAL**: es parte de la Fase 6. Lo que se
 midió hasta ahora (`BENCHMARKS.md`):
@@ -269,7 +324,7 @@ midió hasta ahora (`BENCHMARKS.md`):
   de 117 s y 2,5 GB (512 MiB) a 64 s y 0,6 GB (1 GiB). La mitad oeste de O'Higgins (102 Mpx) tardó
   38,5 min con 1 GiB.
 
-### 6.6 Polígonos: recorte y estadísticas zonales
+### 7.6 Polígonos: recorte y estadísticas zonales
 
 | | GDAL / QGIS | FloRast |
 |---|---|---|
@@ -285,7 +340,7 @@ polígonos válidos idénticos al algoritmo nativo de QGIS. El único caso disti
 inválido (autointersectado), donde QGIS (GEOS) y GDAL resuelven distinto, y FloRast coincide con
 GDAL.
 
-## 7. Cuándo usar cada uno
+## 8. Cuándo usar cada uno
 
 | Necesito… | Usar |
 |---|---|
@@ -302,7 +357,7 @@ GDAL.
 Las dos se complementan: la salida de FloRast es un COG normal, que GDAL y QGIS abren como
 cualquier otro ráster.
 
-## 8. Limitaciones actuales
+## 9. Lo que todavía no hace
 
 - Una sola fuente de datos probada: Sentinel-2 L2A de Earth Search (`sentinel-2-c1-l2a`).
 - Dos algoritmos en QGIS (composición temporal y estadísticas zonales). Faltan el índice sobre
@@ -313,12 +368,15 @@ cualquier otro ráster.
   (≤ 4 de 255, 92,5 % idéntico).
 - Si una tesela no se puede leer después de todos los reintentos, el trabajo falla con un error
   claro en vez de omitir esa escena.
-- Solo se probó en Windows. Todavía no hay paquetes publicados (PyPI, repositorio de complementos
-  de QGIS).
+- Con límites de memoria muy chicos es más lento a propósito: en la región mediana, con 256 MiB,
+  tardó 21 min, contra 148 s de odc-stac sin límite de memoria. Con más memoria descarga menos y
+  termina antes (64 s en vez de 117 s en la zona de prueba).
+- Solo Windows de 64 bits.
 
-## 9. Para saber más
+## 10. Para saber más
 
 - `README.md`: instalación y primer uso.
+- `docs/FloRast_guia_de_uso.pdf` (texto en `docs/GUIA_DE_USO.md`): guía de uso de la librería de Python, con todos los comandos.
 - `docs/DESIGN.md`: diseño y registro de decisiones de cada fase.
 - `docs/STABILITY.md`: pruebas de estabilidad con resultados medidos.
 - `docs/BENCHMARKS.md`: mediciones de rendimiento.
