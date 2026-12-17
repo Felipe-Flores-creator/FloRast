@@ -5,7 +5,7 @@
 > Spanish text differ in any way, the Spanish text prevails.
 
 ```
-FloRast LICENSE for free non-commercial use and commercial license, version 1.1
+FloRast LICENSE for free non-commercial use and commercial license, version 1.2
 
 Copyright (c) 2026 Felipe Flores. All rights reserved, except those
 granted below.
@@ -44,6 +44,14 @@ governed by the GPL license version 2 or later (file qgis/LICENSE).
       and together with the LICENSE file, in the cases permitted by this
       section.
 
+   f) Make a copy (fork) of the official FloRast repository,
+      https://github.com/Felipe-Flores-creator/FloRast, and modify it
+      for the sole purpose of proposing changes to that repository (pull
+      requests, patches or suggestions), under section 10. That
+      modified copy may be published only as a fork on GitHub while it
+      serves that purpose, and may not be used in production or
+      distributed as a separate program, library or package.
+
 
 2. COMMERCIAL USE THAT REQUIRES A PAID LICENSE
 
@@ -69,7 +77,8 @@ governed by the GPL license version 2 or later (file qgis/LICENSE).
    Without the prior written authorisation of Felipe Flores, no one may:
 
    a) Modify, adapt, translate or create derivative works of FloRast, in
-      whole or in part, or distribute modified versions.
+      whole or in part, or distribute modified versions, except as
+      permitted by section 1 f) to propose contributions.
 
    b) Sell, rent, sublicense or charge for FloRast, or repackage it
       (alone or as the main part of another product, also under another
@@ -141,9 +150,37 @@ governed by the GPL license version 2 or later (file qgis/LICENSE).
 
 9. PREVIOUS VERSIONS
 
-   This version 1.1 applies to every version of FloRast published
-   together with it. Copies obtained earlier under version 1.0 of this
-   license, or under the MIT or Apache-2.0 license, keep that license.
+   This version 1.2 applies to every version of FloRast published
+   together with it. Copies obtained earlier under versions 1.0 or 1.1
+   of this license, or under the MIT or Apache-2.0 license, keep that
+   license.
+
+
+10. CONTRIBUTIONS TO THE OFFICIAL REPOSITORY
+
+   Anyone may propose changes to the official repository (section 1 f).
+   Whoever submits a contribution (code, documentation, tests or other
+   material):
+
+   a) Declares that they are its author or have the right to contribute
+      it, and that it does not include third-party code under a license
+      incompatible with this one.
+
+   b) Grants Felipe Flores a worldwide, perpetual, royalty-free,
+      non-exclusive and irrevocable license to use, copy, modify,
+      distribute and sublicense the contribution, including under this
+      license, under a commercial license or under another license.
+
+   c) Accepts that, if incorporated, the contribution becomes part of
+      FloRast and is governed by this license.
+
+   Felipe Flores freely decides whether to accept, modify or reject each
+   contribution. Contributing does not give any right to payment or to
+   ownership of FloRast. The repository history keeps the authorship of
+   each accepted contribution.
+
+   Contributions to the QGIS plugin (qgis/ folder) are governed by the
+   GPL version 2 or later license of that folder.
 
 
 Contact (commercial licenses, permissions, support and contributions):

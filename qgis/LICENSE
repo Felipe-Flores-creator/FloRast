@@ -13,9 +13,10 @@ Importante: la GPL cubre SOLO este complemento (la carpeta qgis/). La
 librería FloRast que el complemento usa (paquete de Python "florast",
 su motor en Rust y su trabajador) es un programa aparte, que el
 complemento importa o ejecuta como proceso separado, y se rige por la
-"Licencia FloRast de uso libre con reconocimiento" (archivo LICENSE en
-la raíz del repositorio): se usa gratis, pero no se puede modificar ni
-vender.
+"Licencia FloRast de uso libre no comercial y licencia comercial"
+(archivo LICENSE en la raíz del repositorio): se usa gratis en los
+casos que ella indica, pero no se puede modificar (salvo para proponer
+cambios al repositorio oficial) ni vender.
 
 ================================================================================
 

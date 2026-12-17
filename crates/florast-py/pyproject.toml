@@ -7,7 +7,7 @@ name = "florast"
 description = "Motor ráster en Rust para imágenes satelitales a gran escala, que no congela ni cierra la aplicación anfitriona (QGIS)"
 requires-python = ">=3.10"
 readme = "README.md"
-license = "LicenseRef-FloRast-1.1"
+license = "LicenseRef-FloRast-1.2"
 license-files = ["LICENSE", "LICENSE.en.md"]
 authors = [{ name = "Felipe Flores", email = "felipe.ignacio.geo@gmail.com" }]
 dynamic = ["version"]

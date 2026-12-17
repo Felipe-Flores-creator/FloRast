@@ -13,8 +13,8 @@ dentro de un límite de memoria fijo y con cancelación en milisegundos.
 > **¿En qué se diferencia de GDAL? ¿Cuándo conviene uno u otro?** Ver
 > [docs/FLORAST_Y_GDAL.md](docs/FLORAST_Y_GDAL.md).
 
-Estado: **0.0.1, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Todavía no hay paquetes
-publicados.
+Estado: **0.0.2, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
+`pip install florast` (Windows de 64 bits).
 
 ## Uso desde Python
 
@@ -112,7 +112,7 @@ todo su soporte y mantenimiento. Contacto: felipe.ignacio.geo@gmail.com
 
 ## Licencia
 
-[Licencia FloRast de uso libre no comercial y licencia comercial 1.1](LICENSE). En resumen (el
+[Licencia FloRast de uso libre no comercial y licencia comercial 1.2](LICENSE). En resumen (el
 texto que vale es el de `LICENSE`; [LICENSE.en.md](LICENSE.en.md) es solo una traducción de
 referencia al inglés):
 
@@ -121,7 +121,8 @@ referencia al inglés):
   se venden) y en software de código abierto con licencia aprobada por la OSI.
 - **Requiere licencia comercial pagada** incluir FloRast en un programa, producto o servicio
   (incluido SaaS o API) que se ofrece a terceros con fines de lucro.
-- **No se puede** modificar, crear obras derivadas, venderlo ni reempaquetarlo.
+- **No se puede** modificar, crear obras derivadas, venderlo ni reempaquetarlo, salvo para
+  proponer cambios al repositorio oficial (ver [CONTRIBUTING.md](CONTRIBUTING.md)).
 - **En uso comercial** hay que incluir el reconocimiento: *"Este producto utiliza FloRast,
   desarrollado por Felipe Flores Cuadra (fundador y desarrollador)."*
 - **Licencias comerciales y aportes voluntarios**: escribir a felipe.ignacio.geo@gmail.com.

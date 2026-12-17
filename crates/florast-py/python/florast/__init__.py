@@ -33,7 +33,7 @@ voluntarios: felipe.ignacio.geo@gmail.com
 """
 
 __author__ = "Felipe Flores"
-__license__ = "Licencia FloRast de uso libre no comercial y licencia comercial 1.1"
+__license__ = "Licencia FloRast de uso libre no comercial y licencia comercial 1.2"
 
 from ._florast import (
     CancelledError,

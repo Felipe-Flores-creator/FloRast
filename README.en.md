@@ -13,8 +13,8 @@ block, within a fixed memory limit and with millisecond cancellation.
 > **How is it different from GDAL? When should you use one or the other?** See
 > [docs/en/FLORAST_AND_GDAL.md](docs/en/FLORAST_AND_GDAL.md).
 
-Status: **0.0.1, under development**. Tested on Windows 11 with QGIS 4.4. No packages published
-yet.
+Status: **0.0.2, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
+`pip install florast` (64-bit Windows).
 
 ## Using it from Python
 
@@ -112,7 +112,7 @@ for all of its support and maintenance. Contact: felipe.ignacio.geo@gmail.com
 
 ## License
 
-[FloRast free non-commercial use and commercial license 1.1](LICENSE) (in Spanish). An
+[FloRast free non-commercial use and commercial license 1.2](LICENSE) (in Spanish). An
 [English translation](LICENSE.en.md) is provided for convenience only; **the Spanish text in
 `LICENSE` is the only legally binding version**. In short:
 
@@ -121,7 +121,8 @@ for all of its support and maintenance. Contact: felipe.ignacio.geo@gmail.com
   and in open-source software under an OSI-approved license.
 - **A paid commercial license is required** to include FloRast in a program, product or service
   (including SaaS or an API) offered to third parties for profit.
-- **You may not** modify it, create derivative works, sell it or repackage it.
+- **You may not** modify it, create derivative works, sell it or repackage it, except to propose
+  changes to the official repository (see [CONTRIBUTING.en.md](CONTRIBUTING.en.md)).
 - **In commercial use** you must include the attribution: *"This product uses FloRast, developed by
   Felipe Flores Cuadra (founder and developer)."*
 - **Commercial licenses and voluntary contributions**: write to felipe.ignacio.geo@gmail.com.

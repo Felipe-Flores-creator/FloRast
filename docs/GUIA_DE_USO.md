@@ -6,7 +6,7 @@ Esta guía explica cómo usar FloRast como **librería de Python**: desde un scr
 Python o un notebook (Jupyter, VS Code), sin QGIS. Incluye **todos los comandos** de la librería,
 con sus opciones, y recetas listas para copiar.
 
-Versión de FloRast: 0.0.1. Todos los ejemplos de esta guía se probaron con el paquete instalado con
+Versión de FloRast: 0.0.2. Todos los ejemplos de esta guía se probaron con el paquete instalado con
 `pip` en un entorno limpio.
 
 ---
@@ -40,7 +40,7 @@ línea) y la tercera instala FloRast. Para comprobar que quedó instalado:
 python -c "import florast; print(florast.__version__)"
 ```
 
-Debe mostrar el número de versión, por ejemplo `0.0.1`.
+Debe mostrar el número de versión, por ejemplo `0.0.2`.
 
 Otros comandos útiles:
 

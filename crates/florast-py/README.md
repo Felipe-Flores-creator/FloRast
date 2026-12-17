@@ -10,7 +10,7 @@ las reproyecta a una grilla común (aunque crucen zonas UTM), calcula un índice
 máscara de nubes y lo resume en el tiempo (mediana, media, percentiles…). Todo por bloques,
 dentro de un límite de memoria fijo y con cancelación en milisegundos. No necesita GDAL.
 
-Estado: **0.0.1, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
+Estado: **0.0.2, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
 
 ## Instalación
 
@@ -74,7 +74,7 @@ licencias comerciales y aportes voluntarios: felipe.ignacio.geo@gmail.com
 
 ## Licencia
 
-Licencia FloRast de uso libre no comercial y licencia comercial, versión 1.1. El texto completo
+Licencia FloRast de uso libre no comercial y licencia comercial, versión 1.2. El texto completo
 está en el archivo `LICENSE` incluido en el paquete y es el único que vale. En resumen:
 
 - **Gratis** para uso personal, educativo, de investigación, en organizaciones sin fines de lucro,
@@ -102,7 +102,7 @@ FloRast searches a STAC catalog for Sentinel-2 scenes, reads them piece by piece
 cloud mask and summarises it over time (median, mean, percentiles…). Everything runs block by
 block, within a fixed memory limit and with millisecond cancellation. No GDAL required.
 
-Status: **0.0.1, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
+Status: **0.0.2, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
 
 ```
 pip install florast
@@ -166,7 +166,7 @@ licenses and voluntary contributions: felipe.ignacio.geo@gmail.com
 
 ### License
 
-FloRast free non-commercial use and commercial license, version 1.1. The full text is in the
+FloRast free non-commercial use and commercial license, version 1.2. The full text is in the
 `LICENSE` file shipped with the package (in Spanish) and is the only binding version; an English
 translation for reference only is in `LICENSE.en.md`. In short:
 

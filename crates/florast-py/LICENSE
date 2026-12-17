@@ -1,4 +1,4 @@
-LICENCIA FloRast de uso libre no comercial y licencia comercial, versión 1.1
+LICENCIA FloRast de uso libre no comercial y licencia comercial, versión 1.2
 
 Copyright (c) 2026 Felipe Flores. Todos los derechos reservados, salvo
 los que se conceden abajo.
@@ -39,6 +39,14 @@ versión 2 o posterior (archivo qgis/LICENSE).
       junto con este archivo LICENSE, en los casos permitidos por esta
       sección.
 
+   f) Hacer una copia (fork) del repositorio oficial de FloRast,
+      https://github.com/Felipe-Flores-creator/FloRast, y modificarla
+      con el único fin de proponer cambios a ese repositorio (pull
+      requests, parches o sugerencias), según la sección 10. Esa copia
+      modificada puede publicarse solo como fork en GitHub mientras
+      sirva a ese fin, y no puede usarse en producción ni distribuirse
+      como programa, librería o paquete aparte.
+
 
 2. USO COMERCIAL QUE REQUIERE LICENCIA PAGADA
 
@@ -65,7 +73,8 @@ versión 2 o posterior (archivo qgis/LICENSE).
    Sin autorización previa y por escrito de Felipe Flores, nadie puede:
 
    a) Modificar, adaptar, traducir ni crear obras derivadas de FloRast,
-      total o parcialmente, ni distribuir versiones modificadas.
+      total o parcialmente, ni distribuir versiones modificadas, salvo
+      lo permitido en la sección 1 f) para proponer contribuciones.
 
    b) Vender, arrendar, sublicenciar o cobrar por FloRast, ni
       reempaquetarlo (solo o como parte principal de otro producto,
@@ -134,10 +143,36 @@ versión 2 o posterior (archivo qgis/LICENSE).
 
 9. VERSIONES ANTERIORES
 
-   Esta versión 1.1 rige para toda versión de FloRast publicada junto
-   con ella. Las copias obtenidas antes bajo la versión 1.0 de esta
-   licencia, o bajo la licencia MIT o Apache-2.0, conservan esa
+   Esta versión 1.2 rige para toda versión de FloRast publicada junto
+   con ella. Las copias obtenidas antes bajo las versiones 1.0 o 1.1 de
+   esta licencia, o bajo la licencia MIT o Apache-2.0, conservan esa
    licencia.
+
+
+10. CONTRIBUCIONES AL REPOSITORIO OFICIAL
+
+   Cualquier persona puede proponer cambios al repositorio oficial
+   (sección 1 f). Quien envía una contribución (código, documentación,
+   pruebas u otro material):
+
+   a) Declara que es su autor o que tiene derecho a aportarla, y que no
+      incluye código de terceros con una licencia incompatible con esta.
+
+   b) Otorga a Felipe Flores una licencia mundial, perpetua, gratuita,
+      no exclusiva e irrevocable para usar, copiar, modificar,
+      distribuir y sublicenciar la contribución, incluso bajo esta
+      licencia, bajo una licencia comercial o bajo otra licencia.
+
+   c) Acepta que, si se incorpora, la contribución pasa a formar parte
+      de FloRast y se rige por esta licencia.
+
+   Felipe Flores decide libremente si acepta, modifica o rechaza cada
+   contribución. Contribuir no da derecho a pago ni a la propiedad de
+   FloRast. El historial del repositorio conserva la autoría de cada
+   contribución aceptada.
+
+   Las contribuciones al complemento de QGIS (carpeta qgis/) se rigen
+   por la licencia GPL versión 2 o posterior de esa carpeta.
 
 
 Contacto (licencias comerciales, permisos, soporte y aportes):
