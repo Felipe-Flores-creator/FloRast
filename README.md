@@ -1,5 +1,7 @@
 # FloRast
 
+**Español** | [English](README.en.md)
+
 Motor ráster en Rust para imágenes satelitales a gran escala, integrable en QGIS **sin congelar
 ni cerrar la aplicación**.
 
@@ -94,10 +96,14 @@ cargo test --workspace
 
 | Documento | Contenido |
 |---|---|
+| [docs/GUIA_DE_USO.md](docs/GUIA_DE_USO.md) | Guía de uso de la librería de Python, con todos los comandos |
 | [docs/FLORAST_Y_GDAL.md](docs/FLORAST_Y_GDAL.md) | Para qué sirve FloRast y comparación con GDAL |
 | [docs/DESIGN.md](docs/DESIGN.md) | Diseño y registro de decisiones por fase |
 | [docs/STABILITY.md](docs/STABILITY.md) | Pruebas de estabilidad (memoria, cancelación, QGIS) con resultados medidos |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Mediciones de rendimiento |
+
+La guía de uso, la comparación con GDAL y la licencia también están en inglés: ver
+[README.en.md](README.en.md) y [docs/en/](docs/en/).
 
 ## Autor y soporte
 
@@ -107,7 +113,8 @@ todo su soporte y mantenimiento. Contacto: felipe.ignacio.geo@gmail.com
 ## Licencia
 
 [Licencia FloRast de uso libre no comercial y licencia comercial 1.1](LICENSE). En resumen (el
-texto que vale es el de `LICENSE`):
+texto que vale es el de `LICENSE`; [LICENSE.en.md](LICENSE.en.md) es solo una traducción de
+referencia al inglés):
 
 - **Gratis** para uso personal, educativo, de investigación, en organizaciones sin fines de lucro,
   instituciones públicas, uso interno de empresas (incluso para producir análisis o informes que

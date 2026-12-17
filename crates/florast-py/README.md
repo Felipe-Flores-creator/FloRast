@@ -1,5 +1,7 @@
 # FloRast
 
+**Español** | [English](#english)
+
 Motor ráster en Rust para imágenes satelitales a gran escala, que se usa desde Python y QGIS
 **sin congelar ni cerrar la aplicación**.
 
@@ -85,3 +87,96 @@ está en el archivo `LICENSE` incluido en el paquete y es el único que vale. En
   desarrollado por Felipe Flores Cuadra (fundador y desarrollador)."*
 
 Las librerías de terceros que usa FloRast mantienen sus propias licencias.
+
+---
+
+<a id="english"></a>
+
+## English
+
+A Rust raster engine for large-scale satellite imagery, usable from Python and QGIS **without
+freezing or crashing the application**.
+
+FloRast searches a STAC catalog for Sentinel-2 scenes, reads them piece by piece from the cloud
+(COG), reprojects them to a common grid (even across UTM zones), computes a spectral index with a
+cloud mask and summarises it over time (median, mean, percentiles…). Everything runs block by
+block, within a fixed memory limit and with millisecond cancellation. No GDAL required.
+
+Status: **0.0.1, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
+
+```
+pip install florast
+```
+
+### Temporal composite of an index
+
+```python
+import florast
+
+job = florast.composite(
+    bbox=(-72.04, -34.52, -71.96, -34.46),               # west, south, east, north (degrees)
+    datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
+    output="ndvi_median.tif",
+    index="ndvi",                                        # ndvi, ndwi, nbr, evi
+    statistic="median",                                  # median, mean, min, max, count, p90…
+    engine=florast.Engine(memory_mib=512),               # optional: memory limit
+)
+while not job.wait(0.5):          # returns immediately; the work runs in the background
+    print(job.progress())
+print(job.result())               # job.cancel() stops it at any time
+```
+
+To run the engine in a separate process (if it fails, the calling process stays alive):
+`florast.isolated.composite(...)`, with the same parameters.
+
+### Polygons and zonal statistics
+
+```python
+# Composite clipped to a polygon (no data outside it).
+job = florast.composite(aoi="farm.geojson", datetime="2026-01-01T00:00:00Z/2026-01-31T23:59:59Z",
+                        output="ndvi_farm.tif")
+
+# Per-polygon statistics: count, sum, mean, min, max and standard deviation.
+job = florast.zonal_stats("ndvi_median.tif", "paddocks.geojson", "ndvi_by_paddock.csv", band=1)
+job.result()
+rows = florast.read_zonal_csv("ndvi_by_paddock.csv")
+```
+
+The raster can be local or an `http(s)://` URL (tiled GeoTIFF, uncompressed or with Deflate, LZW,
+ZSTD or JPEG, such as drone orthomosaics). Polygons are given as GeoJSON (lon/lat or with an EPSG
+code).
+
+### Memory and speed
+
+```python
+engine = florast.Engine(profile="ahorro")       # "saver": 256 MB and 2 cores, slower
+engine = florast.Engine(profile="equilibrado")  # "balanced", the default: half of the available RAM
+engine = florast.Engine(profile="rapido")       # "fast": more cache memory, fewer repeated downloads
+
+# Or with exact numbers (they override the profile):
+engine = florast.Engine(memory_mib=1024, threads=4, cache_fraction=0.5)
+```
+
+Full user guide in English: <https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md>
+
+### Author and support
+
+FloRast is created and maintained by **Felipe Flores**, founder and developer. Contact, commercial
+licenses and voluntary contributions: felipe.ignacio.geo@gmail.com
+
+### License
+
+FloRast free non-commercial use and commercial license, version 1.1. The full text is in the
+`LICENSE` file shipped with the package (in Spanish) and is the only binding version; an English
+translation for reference only is in `LICENSE.en.md`. In short:
+
+- **Free** for personal, educational and research use, for non-profit organisations, public
+  institutions, internal use within companies (even to produce analyses or reports that are sold)
+  and in open-source software under an OSI-approved license.
+- **A paid commercial license is required** to include it in a program, product or service
+  (including SaaS or an API) offered to third parties for profit.
+- **You may not** modify it, create derivative works, sell it or repackage it.
+- **In commercial use** you must include the attribution: *"This product uses FloRast, developed by
+  Felipe Flores Cuadra (founder and developer)."*
+
+The third-party libraries used by FloRast keep their own licenses.

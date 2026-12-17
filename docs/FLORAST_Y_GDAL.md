@@ -1,5 +1,7 @@
 # ¿Qué es FloRast, por qué conviene y en qué se diferencia de GDAL y otras herramientas?
 
+**Español** | [English](en/FLORAST_AND_GDAL.md)
+
 Este documento explica, primero en palabras simples, qué es FloRast, en qué es mejor y para qué
 sirve; después lo compara con GDAL punto por punto. Distingue siempre entre lo **medido** en este
 proyecto (con su fuente) y lo que es **diseño o cálculo**.

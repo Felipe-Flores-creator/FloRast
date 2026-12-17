@@ -1,5 +1,7 @@
 # Guía de uso de FloRast en Python
 
+**Español** | [English](en/USER_GUIDE.md)
+
 Esta guía explica cómo usar FloRast como **librería de Python**: desde un script, la consola de
 Python o un notebook (Jupyter, VS Code), sin QGIS. Incluye **todos los comandos** de la librería,
 con sus opciones, y recetas listas para copiar.

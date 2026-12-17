@@ -176,7 +176,7 @@ def parse(lines):
             body.append(code_block("\n".join(buf)))
             body.append(Spacer(1, 2 * mm))
             continue
-        if s == "---":
+        if s == "---" or s.startswith("**Español** |"):  # separador o selector de idioma
             i += 1
             continue
         if s.startswith("# "):

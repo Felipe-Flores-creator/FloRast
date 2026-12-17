@@ -1,0 +1,542 @@
+# FloRast Python user guide
+
+[Español](../GUIA_DE_USO.md) | **English**
+
+This guide explains how to use FloRast as a **Python library**: from a script, the Python console
+or a notebook (Jupyter, VS Code), without QGIS. It covers **every command** in the library, with
+its options, and ready-to-copy recipes.
+
+FloRast version: 0.0.1. All examples in this guide were tested with the package installed with
+`pip` in a clean environment.
+
+---
+
+## 1. Before you start
+
+### What you need
+
+- 64-bit Windows (tested on Windows 11).
+- Python 3.10 or newer (from python.org, Anaconda or another distribution).
+- Internet access, only for satellite image composites (`florast.composite`). Per-polygon
+  statistics on files stored on your own computer do not need it.
+- You do **not** need GDAL or any other library: FloRast ships everything inside the package.
+
+### Installation
+
+We recommend installing FloRast in a **virtual environment**: a folder with its own Python for the
+project, kept separate from other programs. Open **PowerShell** in your project folder and type,
+one line at a time:
+
+```
+python -m venv florast-env
+.\florast-env\Scripts\Activate.ps1
+python -m pip install florast
+```
+
+The first line creates the environment, the second activates it (`(florast-env)` appears at the
+start of the line) and the third installs FloRast. To check that it is installed:
+
+```
+python -c "import florast; print(florast.__version__)"
+```
+
+It should print the version number, for example `0.0.1`.
+
+Other useful commands:
+
+| To | Command |
+|---|---|
+| Activate the environment again (every time you open PowerShell) | `.\florast-env\Scripts\Activate.ps1` |
+| Upgrade FloRast to the latest version | `python -m pip install --upgrade florast` |
+| Show the installed version | `python -m pip show florast` |
+| Uninstall | `python -m pip uninstall florast` |
+| Leave the environment | `deactivate` |
+
+If PowerShell refuses to activate the environment ("running scripts is disabled on this system"),
+run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again. You can also skip
+activation and call its Python directly: `.\florast-env\Scripts\python.exe my_script.py`.
+
+### Where to type the commands
+
+There are three ways, and you type the same code in all of them:
+
+1. **A script.** Write the code in a file, for example `ndvi.py`, and run it from PowerShell with
+   `python ndvi.py`. This is the recommended way for repeated work.
+2. **The Python console.** Type `python` in PowerShell and then the commands, one by one. Useful
+   for trying things out. Exit with `exit()`.
+3. **A notebook** (Jupyter, JupyterLab or VS Code). Choose the Python of the `florast-env`
+   environment as the interpreter.
+
+---
+
+## 2. The key idea: every command returns a job
+
+FloRast **never keeps your program waiting**. The processing functions (`composite` and
+`zonal_stats`) return immediately and give you a **job** (`Job`) that runs in the background. With
+that job you can:
+
+| Command | What it does |
+|---|---|
+| `job.result()` | Waits for it to finish and returns the result. If it failed, raises the error |
+| `job.wait(0.5)` | Waits at most 0.5 seconds. Returns `True` if it has finished |
+| `job.progress()` | Shows the progress at that moment, without waiting |
+| `job.cancel()` | Stops it in less than a second and deletes the half-written file |
+
+The shortest form is to ask for the result straight away:
+
+```python
+import florast
+
+florast.zonal_stats("ndvi.tif", "paddocks.geojson", "result.csv").result()
+```
+
+And the form with on-screen progress:
+
+```python
+job = florast.zonal_stats("ndvi.tif", "paddocks.geojson", "result.csv")
+while not job.wait(0.5):          # every half second…
+    print(job.progress())         # …show the progress
+print(job.result())               # at the end, the result
+```
+
+---
+
+## 3. First complete example: summer NDVI per paddock
+
+This script searches for the summer Sentinel-2 images, computes the cloud-free median NDVI clipped
+to the farm, and then the mean NDVI of each paddock. It needs two GeoJSON files: the farm boundary
+and the paddocks (in QGIS: right-click the layer → Export → Save Features As… → GeoJSON format).
+
+```python
+import florast
+
+# 1. Cloud-free median NDVI for the summer, clipped to the farm
+job = florast.composite(
+    aoi="farm.geojson",
+    datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
+    output="ndvi_summer.tif",
+)
+while not job.wait(1):
+    p = job.progress()
+    print(f"{p['stage']}: {p['fraction']:.0%}")
+print("Done:", job.result()["path"])
+
+# 2. Statistics per paddock
+florast.zonal_stats("ndvi_summer.tif", "paddocks.geojson", "ndvi_by_paddock.csv").result()
+
+# 3. Read the table
+for row in florast.read_zonal_csv("ndvi_by_paddock.csv"):
+    print(row["fid"], row["_mean"])
+```
+
+The result is two files: `ndvi_summer.tif`, which opens in QGIS, ArcGIS or any GIS, and
+`ndvi_by_paddock.csv`, which opens in Excel, QGIS or pandas.
+
+---
+
+## 4. All commands
+
+### 4.1 `florast.composite`: temporal composite of an index
+
+Searches a STAC catalog for Sentinel-2 images, reads only the pieces it needs from the cloud,
+merges them on a common grid, computes the index with clouds removed and summarises it over time.
+Writes a GeoTIFF (COG). Returns a `Job`.
+
+```python
+job = florast.composite(bbox=None, datetime=None, output=None, *, aoi=None, index="ndvi",
+                        statistic="median", max_cloud=None, scl_exclude=None, utm_zone=None,
+                        resolution=10.0, catalog=None, collection=None, skip_failed=False,
+                        tile_size=512, deflate_level=6, engine=None, on_progress=None)
+```
+
+| Option | Default | What it is |
+|---|---|---|
+| `bbox` | — | Rectangle of the area: `(west, south, east, north)` in degrees (longitude, latitude). Give `bbox` **or** `aoi`, not both |
+| `aoi` | — | Polygon of the area, a GeoJSON file. The output covers its bounding rectangle and is no-data outside the polygon |
+| `datetime` | required | Date range: `"2025-12-01T00:00:00Z/2026-02-28T23:59:59Z"` (start/end, in UTC) |
+| `output` | required | Path of the output GeoTIFF, for example `"ndvi.tif"` |
+| `index` | `"ndvi"` | Index: `"ndvi"` (vegetation), `"ndwi"` (water), `"nbr"` (burned area), `"evi"` (dense vegetation) |
+| `statistic` | `"median"` | Summary over time: `"median"`, `"mean"`, `"min"`, `"max"`, `"count"` (number of valid dates) or a percentile `"p10"`, `"p90"`… (from `p0` to `p100`) |
+| `max_cloud` | no limit | Discards scenes with more than this cloud percentage, for example `30` |
+| `scl_exclude` | `(0, 1, 3, 8, 9, 10)` | Classes of the Sentinel-2 SCL layer treated as no data: no data, saturated, cloud shadow, clouds and cirrus. `[]` = no cloud mask |
+| `utm_zone` | that of the centre | UTM zone of the output grid (1 to 60) |
+| `resolution` | `10.0` | Output pixel size, in metres |
+| `catalog` | Earth Search | STAC catalog URL (`https://earth-search.aws.element84.com/v1`) |
+| `collection` | `"sentinel-2-c1-l2a"` | Catalog collection |
+| `skip_failed` | `False` | `True`: if a scene cannot be read, skip it and note it in the warnings instead of stopping |
+| `tile_size` | `512` | Tile size of the output GeoTIFF |
+| `deflate_level` | `6` | Output compression, from `0` (uncompressed) to `9` (maximum) |
+| `engine` | shared engine | A `florast.Engine` to set memory and cores (see 4.4) |
+| `on_progress` | — | A function that receives the progress (see recipe 5.3) |
+
+The output has **one band**, type **Float32**, "no data" = **NaN**, in **UTM WGS 84** coordinates
+(EPSG 327xx in the southern hemisphere, 326xx in the northern).
+
+### 4.2 `florast.zonal_stats`: per-polygon statistics
+
+Summarises one band of a raster within each polygon of a GeoJSON file and writes a CSV with one row
+per polygon. Reads only the part of the raster the polygons touch. Returns a `Job`.
+
+```python
+job = florast.zonal_stats(raster, zones, output, *, band=1, block_size=512, engine=None,
+                          on_progress=None)
+```
+
+| Option | Default | What it is |
+|---|---|---|
+| `raster` | required | Tiled GeoTIFF or COG: local path or `https://…` URL. Compression: none, Deflate, LZW, ZSTD or JPEG |
+| `zones` | required | GeoJSON file with polygons or multipolygons |
+| `output` | required | Path of the output CSV |
+| `band` | `1` | Band number, counting from 1 |
+| `block_size` | `512` | Size of the read blocks, in pixels |
+| `engine` | shared engine | A `florast.Engine` (see 4.4) |
+| `on_progress` | — | A function that receives the progress (see recipe 5.3) |
+
+CSV columns:
+
+| Column | What it is |
+|---|---|
+| `fid` | Index of the polygon in the file, from 0 |
+| (attributes) | The attributes of each polygon, as they come in the GeoJSON |
+| `_count` | Valid pixels inside the polygon |
+| `_sum`, `_mean` | Sum and mean |
+| `_min`, `_max` | Minimum and maximum |
+| `_stdev` | Standard deviation (population, like QGIS) |
+
+A pixel counts if its **centre** falls inside the polygon, the same rule as `gdal_rasterize`. If a
+polygon has no valid pixels, its statistics are left empty.
+
+### 4.3 `florast.read_zonal_csv`: reading the CSV
+
+```python
+rows = florast.read_zonal_csv("ndvi_by_paddock.csv")
+```
+
+Returns a list with one dictionary per polygon. `_count` comes as an integer and `_sum`, `_mean`,
+`_min`, `_max` and `_stdev` as floats (or `None` if the polygon has no valid pixels). Attributes are
+left as text. For example:
+
+```
+{'fid': '0', 'name': 'North Paddock', '_count': 10974, '_sum': 5046.87, '_mean': 0.4598,
+ '_min': 0.0763, '_max': 0.8849, '_stdev': 0.1547}
+```
+
+pandas works too: `pandas.read_csv("ndvi_by_paddock.csv")`.
+
+### 4.4 `florast.Engine`: memory and cores
+
+The engine decides **how much memory** and **how many cores** of the computer FloRast uses. If you
+give none, a shared engine with the `"equilibrado"` (balanced) profile is used.
+
+```python
+engine = florast.Engine(memory_mib=None, threads=None, cache_fraction=None, profile=None)
+florast.composite(..., engine=engine)
+```
+
+| Option | What it is |
+|---|---|
+| `profile` | Simple way to choose: `"ahorro"`, `"equilibrado"` (default) or `"rapido"` |
+| `memory_mib` | Memory limit in MiB (1024 = 1 GB). FloRast never uses more |
+| `threads` | Compute cores |
+| `cache_fraction` | Share of the memory kept so the same thing is not downloaded twice, from 0 to 1 |
+
+The profile names are Spanish words and must be passed exactly as written:
+
+| Profile | Meaning | Memory | Cores | For |
+|---|---|---|---|---|
+| `"ahorro"` | saver | 256 MiB | 2 | Leaving the computer free while it works. The slowest |
+| `"equilibrado"` | balanced | half of the available RAM | all but one | Normal use |
+| `"rapido"` | fast | half of the available RAM | all but one | Large composites from the cloud: keeps more pieces and downloads less |
+
+Explicit numbers override the profile: `florast.Engine(profile="ahorro", memory_mib=512)` uses
+512 MiB and 2 cores.
+
+What you can query on the engine:
+
+| Command | What it returns |
+|---|---|
+| `engine.profile` | The profile it was created with |
+| `engine.memory_limit` | The memory limit, in bytes |
+| `engine.memory_used` | The memory in use now, in bytes |
+| `engine.memory_peak` | The maximum memory used since it was created, in bytes |
+| `engine.threads` | The compute cores |
+| `engine.cache_bytes` | The memory taken by cached pieces, in bytes |
+| `engine.cache_stats` | Read counters: `loads`, `distinct`, `hits`, `misses`, `bytes`, `entries`. `loads / distinct` tells how many times each piece was read (1.0 = none repeated) |
+| `engine.clear_cache()` | Empties the cached pieces and frees that memory |
+
+### 4.5 `Job`: the background job
+
+| Command | What it does |
+|---|---|
+| `job.result()` | Waits for the end and returns a dictionary: `path` (file written), `blocks` (blocks processed), `elapsed` (seconds) and `stages` (seconds per stage). If it failed, raises the error; if it was cancelled, `florast.CancelledError` |
+| `job.wait(seconds)` | Waits at most that many seconds (`None` = no limit). `True` if it has finished |
+| `job.done` | `True` if it has finished (successfully, with an error or cancelled) |
+| `job.progress()` | Current progress, without waiting: `stage`, `fraction` (0 to 1), `blocks_done`, `blocks_total`, `elapsed` (seconds) and `eta` (seconds left, or `None`) |
+| `job.cancel()` | Asks it to stop. It stops in less than 1 s, frees the memory and deletes the partial output |
+| `job.warnings()` | List of warnings, for example scenes skipped with `skip_failed=True` |
+| `job.report()` | What FloRast found out while preparing the job (see below) |
+
+`job.report()` for a composite: `items` (scenes found), `days` (dates used), `epsg`, `width` and
+`height` (output size in pixels), `bytes_read` and `requests` (what was downloaded), `warnings` and
+`manifest` (list of scenes used, as JSON).
+
+`job.report()` for zonal statistics: `features` (polygons), `features_inside` (polygons touching
+the raster), `width` and `height` (raster size), `window` (part read), `vector_bytes` (memory used
+by the polygons), `bytes_read`, `requests` and `warnings`.
+
+If the job is deleted without waiting for it (for example `del job`), it is cancelled.
+
+### 4.6 `florast.isolated`: isolated mode
+
+Does the same, but the computation runs in **another process** (`florast-worker.exe`, shipped
+inside the package). If that process failed or ran out of memory, your program keeps running and
+receives a clear error. Recommended for servers, applications that must not go down and QGIS
+plugins.
+
+```python
+import florast.isolated
+
+job = florast.isolated.composite(bbox=..., datetime=..., output=..., memory_mib=512, threads=4)
+job = florast.isolated.zonal_stats("ndvi.tif", "paddocks.geojson", "result.csv", memory_mib=128)
+print(job.result())
+```
+
+- Accepts the same options as `florast.composite` and `florast.zonal_stats`, except `engine` and
+  `on_progress`. Instead, `memory_mib` and `threads` set the engine of the other process.
+- The job has the same commands (`result`, `wait`, `done`, `progress`, `cancel`, `warnings`) plus
+  `job.kill()` (terminates the process by force), `job.pid` (process number) and
+  `job.spawn_seconds` (how long it took to start).
+- `job.result()` also includes `memory_limit`, `memory_peak` (maximum memory used) and `report`.
+- If the process dies, `florast.isolated.WorkerError` is raised, with `exit_code` and `stderr`.
+- `florast.isolated.worker_path()` shows where the executable is. The `FLORAST_WORKER`
+  environment variable lets you use a different one.
+
+### 4.7 Other
+
+| Command | What it is |
+|---|---|
+| `florast.__version__` or `florast.version()` | Installed version |
+| `florast.DEFAULT_SCL_EXCLUDE` | The SCL classes removed by default: `(0, 1, 3, 8, 9, 10)` |
+| `help(florast.composite)` | Help for any command, inside Python (currently in Spanish) |
+
+### 4.8 Errors
+
+All FloRast errors are of type `florast.FloRastError`, so a single `except` catches them all. Each
+one also has its own type:
+
+| Error | When it happens |
+|---|---|
+| `florast.InvalidInputError` | An option is not valid: an index that does not exist, missing area, badly written dates… |
+| `florast.NotFoundError` | The file or URL does not exist |
+| `florast.FileError` | A problem with a local file: GeoJSON missing, no permission, disk full… |
+| `florast.NetworkError` | Internet or catalog failure, after retrying several times |
+| `florast.CorruptFileError` | A file is damaged or is not what it claims to be |
+| `florast.UnsupportedError` | A format FloRast cannot read yet (for example, a strip-organised TIFF) |
+| `florast.OutOfMemoryError` | The job does not fit in the memory limit. Reported **before starting** |
+| `florast.CancelledError` | The job was cancelled |
+| `florast.InternalError` | A FloRast bug. Please let the author know |
+| `ValueError` | An `Engine` profile that does not exist |
+
+Error messages are currently in Spanish.
+
+---
+
+## 5. Recipes
+
+### 5.1 NDVI of a rectangle
+
+```python
+import florast
+
+florast.composite(
+    bbox=(-72.04, -34.52, -71.96, -34.46),          # west, south, east, north
+    datetime="2026-01-01T00:00:00Z/2026-01-31T23:59:59Z",
+    output="ndvi_january.tif",
+).result()
+```
+
+### 5.2 Another index, another summary and fewer clouds
+
+```python
+florast.composite(
+    aoi="wetland.geojson",
+    datetime="2025-06-01T00:00:00Z/2025-08-31T23:59:59Z",
+    output="water_winter.tif",
+    index="ndwi",          # water
+    statistic="p90",       # 90th percentile instead of the median
+    max_cloud=40,          # discards scenes with more than 40 % clouds
+    resolution=20,         # 20 m pixels: a file 4 times smaller
+).result()
+```
+
+### 5.3 Showing progress and cancelling with Ctrl+C
+
+`job.result()` cannot be interrupted with Ctrl+C while it waits. To be able to cancel from the
+terminal, wait with `job.wait()` in a loop:
+
+```python
+import florast
+
+job = florast.composite(aoi="farm.geojson",
+                        datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
+                        output="ndvi_summer.tif")
+try:
+    while not job.wait(1):
+        p = job.progress()
+        eta = f", {p['eta']:.0f} s left" if p["eta"] else ""
+        print(f"{p['stage']}: {p['fraction']:.0%}{eta}")
+    print(job.result())
+except KeyboardInterrupt:
+    job.cancel()
+    print("Cancelled")
+```
+
+Another way: pass a function in `on_progress`. FloRast calls it at most 10 times per second:
+
+```python
+def show(p):
+    print(f"{p['stage']}: {p['fraction']:.0%}")
+
+florast.zonal_stats("ndvi.tif", "paddocks.geojson", "result.csv", on_progress=show).result()
+```
+
+### 5.4 One map per month
+
+```python
+import florast
+
+months = {"december": ("2025-12-01", "2025-12-31"),
+          "january": ("2026-01-01", "2026-01-31"),
+          "february": ("2026-02-01", "2026-02-28")}
+engine = florast.Engine(profile="rapido")
+for name, (start, end) in months.items():
+    florast.composite(aoi="farm.geojson",
+                      datetime=f"{start}T00:00:00Z/{end}T23:59:59Z",
+                      output=f"ndvi_{name}.tif", engine=engine).result()
+    print("Done", name)
+```
+
+### 5.5 Wildfire: NBR before and after, per property
+
+FloRast produces the NBR for each period and the statistics per property; the difference is
+computed in Python from the two tables:
+
+```python
+import florast
+
+periods = {"before": "2025-12-01T00:00:00Z/2025-12-31T23:59:59Z",
+           "after": "2026-02-15T00:00:00Z/2026-03-15T23:59:59Z"}
+for name, dates in periods.items():
+    florast.composite(aoi="fire_area.geojson", datetime=dates, index="nbr",
+                      output=f"nbr_{name}.tif").result()
+    florast.zonal_stats(f"nbr_{name}.tif", "properties.geojson", f"nbr_{name}.csv").result()
+
+before = florast.read_zonal_csv("nbr_before.csv")
+after = florast.read_zonal_csv("nbr_after.csv")
+for b, a in zip(before, after):
+    if b["_mean"] is not None and a["_mean"] is not None:
+        print(b["fid"], "dNBR =", round(b["_mean"] - a["_mean"], 3))
+```
+
+For reference, on the USGS scale a dNBR above 0.27 indicates moderate or high severity.
+
+### 5.6 Statistics on a raster on the internet
+
+FloRast reads a COG directly from an `https://…` URL without downloading the whole file; it only
+fetches the part covered by the polygons. This works, for example, for drone orthomosaics published
+on OpenAerialMap:
+
+```python
+florast.zonal_stats("https://server.example/orthomosaic.tif", "plots.geojson",
+                    "plots.csv", band=1).result()
+```
+
+### 5.7 Controlling memory
+
+```python
+import florast
+
+engine = florast.Engine(memory_mib=512, threads=2)
+job = florast.composite(aoi="farm.geojson",
+                        datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
+                        output="ndvi.tif", engine=engine)
+job.result()
+print("Peak memory used:", engine.memory_peak // 2**20, "MiB of", engine.memory_limit // 2**20)
+s = engine.cache_stats
+if s["distinct"]:
+    print("Reads per piece:", round(s["loads"] / s["distinct"], 2))
+print("Downloaded:", job.report()["bytes_read"] // 2**20, "MiB")
+```
+
+With more memory, FloRast downloads the same thing fewer times and finishes sooner; with less, it
+takes longer, but it never exceeds the limit.
+
+### 5.8 Catching errors
+
+```python
+import florast
+
+try:
+    florast.zonal_stats("ndvi.tif", "paddocks.geojson", "result.csv").result()
+except florast.FileError as e:
+    print("Check the files:", e)
+except florast.NetworkError as e:
+    print("No connection, try again later:", e)
+except florast.FloRastError as e:
+    print("Could not do it:", e)
+```
+
+### 5.9 Isolated mode in a program that must not go down
+
+```python
+import florast.isolated
+
+job = florast.isolated.composite(aoi="farm.geojson",
+                                 datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
+                                 output="ndvi.tif", memory_mib=512)
+try:
+    print(job.result())
+except florast.isolated.WorkerError as e:
+    print("The compute process failed, but this program keeps running:", e.exit_code)
+```
+
+---
+
+## 6. Formats
+
+| | Format |
+|---|---|
+| Raster input | Tiled GeoTIFF or COG, local or `https://`. Compression: none, Deflate, LZW, ZSTD or JPEG |
+| Vector input | GeoJSON with polygons or multipolygons, in longitude/latitude (WGS 84) or with its EPSG code in the `crs` member (the one QGIS writes on export) |
+| Image catalog | STAC; tested with Sentinel-2 L2A from Earth Search (`sentinel-2-c1-l2a`) |
+| Raster output | COG: single-band GeoTIFF, Float32, no data = NaN, in UTM WGS 84 |
+| Statistics output | UTF-8 CSV, one row per polygon |
+| Dates | `start/end` range in `YYYY-MM-DDThh:mm:ssZ` format (UTC) |
+
+FloRast writes the output file **at the end and in one go**: if the job fails or is cancelled, no
+half-written file is left behind.
+
+---
+
+## 7. What it does not do yet
+
+- 64-bit Windows only.
+- From Python there are two compute operations: the temporal composite and per-polygon statistics.
+  There is no slope, reclassification or raster algebra yet.
+- Polygons in GeoJSON only (a shapefile or GeoPackage can be converted in QGIS).
+- No per-polygon median or percentiles.
+- It does not read strip-organised GeoTIFFs (some Pix4D or Metashape exports) or other formats
+  (JPEG2000, NetCDF, HDF…). Use GDAL for those.
+- Image search has only been tested with Sentinel-2 from Earth Search.
+
+---
+
+## 8. License and contact
+
+FloRast is created and maintained by **Felipe Flores**, founder and developer. It is free to use
+for personal, educational and research purposes, in non-profit organisations, public institutions
+and for internal use within companies. Including it in a product or service sold to third parties
+requires a commercial license. The binding text is the Spanish `LICENSE` file shipped with the
+package; an English translation for reference is in `LICENSE.en.md`.
+
+Contact, commercial licenses and voluntary contributions: felipe.ignacio.geo@gmail.com

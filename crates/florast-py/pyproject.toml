@@ -8,13 +8,14 @@ description = "Motor ráster en Rust para imágenes satelitales a gran escala, q
 requires-python = ">=3.10"
 readme = "README.md"
 license = "LicenseRef-FloRast-1.1"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "LICENSE.en.md"]
 authors = [{ name = "Felipe Flores", email = "felipe.ignacio.geo@gmail.com" }]
 dynamic = ["version"]
-keywords = ["raster", "satelital", "sentinel-2", "COG", "STAC", "QGIS", "NDVI", "estadisticas zonales"]
+keywords = ["raster", "satelital", "sentinel-2", "COG", "STAC", "QGIS", "NDVI", "estadisticas zonales", "zonal statistics", "satellite"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
+    "Natural Language :: English",
     "Natural Language :: Spanish",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Rust",
