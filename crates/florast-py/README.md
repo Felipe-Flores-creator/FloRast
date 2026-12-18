@@ -52,9 +52,22 @@ job.result()
 filas = florast.read_zonal_csv("ndvi_por_potrero.csv")
 ```
 
-El ráster puede ser local o una URL `http(s)://` (GeoTIFF teselado sin compresión, Deflate, LZW,
-ZSTD o JPEG, como los ortomosaicos de dron). Los polígonos van en GeoJSON (lon/lat o con
+El ráster puede ser local o una URL `http(s)://` (GeoTIFF por teselas o por franjas, sin
+compresión o con Deflate, LZW, ZSTD o JPEG, como los ortomosaicos de dron). Los polígonos van en GeoJSON (lon/lat o con
 código EPSG).
+
+## Mosaicos y LiDAR
+
+```python
+motor = florast.Engine(memory_mib=256)         # RAM que puede usar FloRast
+
+# Une rásters, por ejemplo los tiles de un ortomosaico de dron.
+florast.mosaic(["tile_1.tif", "tile_2.tif"], "ortomosaico.tif", engine=motor).result()
+
+# Nube de puntos LAS/LAZ → modelo de superficie, o de terreno con los puntos de suelo.
+florast.lidar_to_raster(["nube.laz"], "dsm.tif", resolution=1.0).result()
+florast.lidar_to_raster(["nube.laz"], "dtm.tif", resolution=1.0, statistic="mean", classes=[2]).result()
+```
 
 ## Memoria y velocidad
 
@@ -66,6 +79,17 @@ motor = florast.Engine(profile="rapido")       # más memoria para la caché: me
 # O con números exactos (mandan sobre el perfil):
 motor = florast.Engine(memory_mib=1024, threads=4, cache_fraction=0.5)
 ```
+
+## Repositorio público: se reciben aportes de código
+
+El código de FloRast es público: <https://github.com/Felipe-Flores-creator/FloRast>. Cualquier persona puede proponer mejoras:
+
+1. Haga un *fork* del repositorio y cree una **rama** con sus cambios.
+2. Abra un *pull request* contra la rama `main`, diciendo qué cambia y por qué.
+
+Para errores, ideas o preguntas, abra un [issue](https://github.com/Felipe-Flores-creator/FloRast/issues). Los detalles están en
+[CONTRIBUTING.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.md). Las propuestas las revisa
+Felipe Flores, y el historial conserva la autoría de cada aporte.
 
 ## Autor y soporte
 
@@ -82,7 +106,8 @@ está en el archivo `LICENSE` incluido en el paquete y es el único que vale. En
   se venden) y en software de código abierto con licencia aprobada por la OSI.
 - **Requiere licencia comercial pagada** incluirlo en un programa, producto o servicio (incluido
   SaaS o API) que se ofrece a terceros con fines de lucro.
-- **No se puede** modificar, crear obras derivadas, venderlo ni reempaquetarlo.
+- **No se puede** modificar, crear obras derivadas, venderlo ni reempaquetarlo, salvo para
+  proponer cambios al repositorio oficial.
 - **En uso comercial** hay que incluir el reconocimiento: *"Este producto utiliza FloRast,
   desarrollado por Felipe Flores Cuadra (fundador y desarrollador)."*
 
@@ -142,9 +167,22 @@ job.result()
 rows = florast.read_zonal_csv("ndvi_by_paddock.csv")
 ```
 
-The raster can be local or an `http(s)://` URL (tiled GeoTIFF, uncompressed or with Deflate, LZW,
-ZSTD or JPEG, such as drone orthomosaics). Polygons are given as GeoJSON (lon/lat or with an EPSG
+The raster can be local or an `http(s)://` URL (tiled or striped GeoTIFF, uncompressed or
+with Deflate, LZW, ZSTD or JPEG, such as drone orthomosaics). Polygons are given as GeoJSON (lon/lat or with an EPSG
 code).
+
+### Mosaics and LiDAR
+
+```python
+engine = florast.Engine(memory_mib=256)        # RAM FloRast may use
+
+# Join rasters, for example the tiles of a drone orthomosaic.
+florast.mosaic(["tile_1.tif", "tile_2.tif"], "orthomosaic.tif", engine=engine).result()
+
+# LAS/LAZ point cloud → surface model, or terrain model from the ground points.
+florast.lidar_to_raster(["cloud.laz"], "dsm.tif", resolution=1.0).result()
+florast.lidar_to_raster(["cloud.laz"], "dtm.tif", resolution=1.0, statistic="mean", classes=[2]).result()
+```
 
 ### Memory and speed
 
@@ -158,6 +196,17 @@ engine = florast.Engine(memory_mib=1024, threads=4, cache_fraction=0.5)
 ```
 
 Full user guide in English: <https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md>
+
+### Public repository: code contributions welcome
+
+FloRast's code is public: <https://github.com/Felipe-Flores-creator/FloRast>. Anyone can propose improvements:
+
+1. Fork the repository and create a **branch** with your changes.
+2. Open a pull request against the `main` branch, saying what changes and why.
+
+For bugs, ideas or questions, open an [issue](https://github.com/Felipe-Flores-creator/FloRast/issues). Details are in
+[CONTRIBUTING.en.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.en.md). Felipe Flores reviews
+every proposal, and the history keeps the authorship of each contribution.
 
 ### Author and support
 
@@ -175,7 +224,8 @@ translation for reference only is in `LICENSE.en.md`. In short:
   and in open-source software under an OSI-approved license.
 - **A paid commercial license is required** to include it in a program, product or service
   (including SaaS or an API) offered to third parties for profit.
-- **You may not** modify it, create derivative works, sell it or repackage it.
+- **You may not** modify it, create derivative works, sell it or repackage it, except to propose
+  changes to the official repository.
 - **In commercial use** you must include the attribution: *"This product uses FloRast, developed by
   Felipe Flores Cuadra (founder and developer)."*
 

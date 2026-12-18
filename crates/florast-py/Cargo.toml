@@ -17,6 +17,8 @@ florast-core.workspace = true
 florast-io.workspace = true
 florast-stac.workspace = true
 florast-vector.workspace = true
+florast-warp.workspace = true
+florast-lidar.workspace = true
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
 
 [lints]

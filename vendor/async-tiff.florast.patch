@@ -90,3 +90,97 @@ diff -ru -x Cargo.lock -x .cargo_vcs_info.json -x target "C:/Users/Felipe Flores
  
      // Case 2: there is one value.
      if count == 1 {
+--- async-tiff-0.4.0/src/ifd.rs
++++ vendor/async-tiff/src/ifd.rs
+@@ -148,9 +148,74 @@ pub struct ImageFileDirectory {
+ 
+     // Other
+     pub(crate) lerc_parameters: Option<Vec<u32>>,
++
++    /// FloRast: the tile fields describe strips (see `strips_to_tiles`).
++    pub(crate) strips: bool,
+ }
+ 
+ impl ImageFileDirectory {
++    /// FloRast: expose the strips of a stripped TIFF as image-width tiles, so that the tile API
++    /// can read them. The last strip is not padded. Does nothing if the image is already tiled.
++    ///
++    /// A single uncompressed strip holding the whole image is split every `split_rows` rows.
++    pub fn strips_to_tiles(&mut self, split_rows: u32) {
++        if self.tile_width.is_some() || self.tile_offsets.is_some() || self.image_height == 0 {
++            return;
++        }
++        let (Some(mut offsets), Some(mut counts)) =
++            (self.strip_offsets.take(), self.strip_byte_counts.take())
++        else {
++            return;
++        };
++        let mut rows = self
++            .rows_per_strip
++            .unwrap_or(self.image_height)
++            .clamp(1, self.image_height);
++        let interleaved =
++            self.samples_per_pixel == 1 || self.planar_configuration == PlanarConfiguration::Chunky;
++        if let ([offset], [count]) = (offsets.as_slice(), counts.as_slice()) {
++            let bits: u64 = self.bits_per_sample.iter().map(|&b| u64::from(b)).sum();
++            let row_bytes = (u64::from(self.image_width) * bits).div_ceil(8);
++            if self.compression == Compression::None
++                && interleaved
++                && split_rows > 0
++                && rows == self.image_height
++                && rows > split_rows
++                && row_bytes.checked_mul(u64::from(rows)) == Some(*count)
++                && offset.checked_add(*count).is_some()
++            {
++                let offset = *offset;
++                let starts = (0..rows).step_by(split_rows as usize);
++                counts = starts
++                    .clone()
++                    .map(|r| u64::from(split_rows.min(rows - r)) * row_bytes)
++                    .collect();
++                offsets = starts.map(|r| offset + u64::from(r) * row_bytes).collect();
++                rows = split_rows;
++            }
++        }
++        self.tile_width = Some(self.image_width);
++        self.tile_height = Some(rows);
++        self.tile_offsets = Some(offsets);
++        self.tile_byte_counts = Some(counts);
++        self.strips = true;
++    }
++
++    /// FloRast: rows stored in the tiles of row `y` (the last strip may be shorter).
++    fn stored_tile_height(&self, y: usize) -> u32 {
++        let height = self.tile_height.unwrap_or(self.image_height);
++        if !self.strips {
++            return height;
++        }
++        let start = u32::try_from(y).unwrap_or(u32::MAX).saturating_mul(height);
++        height.min(self.image_height.saturating_sub(start))
++    }
++
++    /// FloRast: whether the image is stored in strips (see `strips_to_tiles`).
++    pub fn is_stripped(&self) -> bool {
++        self.strips
++    }
++
+     /// Create a new ImageFileDirectory from tag data
+     pub fn from_tags(
+         tag_data: HashMap<Tag, TagValue>,
+@@ -431,6 +496,7 @@ impl ImageFileDirectory {
+             gdal_metadata,
+             lerc_parameters,
+             other_tags,
++            strips: false,
+         })
+     }
+ 
+@@ -913,7 +979,7 @@ impl CompressedBytes {
+             y,
+             data_type,
+             width: ifd.tile_width.unwrap_or(ifd.image_width),
+-            height: ifd.tile_height.unwrap_or(ifd.image_height),
++            height: ifd.stored_tile_height(y),
+             planar_configuration: ifd.planar_configuration,
+             samples_per_pixel: ifd.samples_per_pixel,
+             bits_per_sample: ifd.bits_per_sample[0],

@@ -19,12 +19,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use florast_core::{
-    Engine as CoreEngine, EngineOptions, FloRastError, JobHandle, JobOutput, MemoryLimit, Progress,
-    RunOptions,
+    Engine as CoreEngine, EngineOptions, FloRastError, JobHandle, JobOutput, MemoryLimit,
+    PrepareFn, Progress, RunOptions,
 };
 use florast_io::{CogOptions, Compression};
+use florast_lidar::{Attribute, LidarReport, LidarRequest, PointStat, Returns};
 use florast_stac::composite::{Composite, CompositeReport, SpectralIndex, Statistic};
 use florast_vector::zonal::{Zonal, ZonalReport};
+use florast_warp::{MosaicReport, MosaicRequest, Resampling, Rule};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
@@ -266,6 +268,8 @@ fn default_engine(py: Python<'_>) -> PyResult<Arc<CoreEngine>> {
 enum JobReport {
     Composite(Arc<Mutex<CompositeReport>>),
     Zonal(Arc<Mutex<ZonalReport>>),
+    Mosaic(Arc<Mutex<MosaicReport>>),
+    Lidar(Arc<Mutex<LidarReport>>),
 }
 
 fn poisoned<T>(_: T) -> PyErr {
@@ -277,6 +281,8 @@ impl JobReport {
         Ok(match self {
             Self::Composite(r) => r.lock().map_err(poisoned)?.warnings.clone(),
             Self::Zonal(r) => r.lock().map_err(poisoned)?.warnings.clone(),
+            Self::Mosaic(r) => r.lock().map_err(poisoned)?.warnings.clone(),
+            Self::Lidar(r) => r.lock().map_err(poisoned)?.warnings.clone(),
         })
     }
 
@@ -310,6 +316,35 @@ impl JobReport {
                 let (bytes, reqs) = r.io_totals();
                 d.set_item("bytes_read", bytes)?;
                 d.set_item("requests", reqs)?;
+                d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
+            }
+            Self::Mosaic(r) => {
+                let r = r.lock().map_err(poisoned)?;
+                d.set_item("inputs", r.inputs)?;
+                d.set_item("used", r.used)?;
+                d.set_item("epsg", r.epsg)?;
+                d.set_item("width", r.size.0)?;
+                d.set_item("height", r.size.1)?;
+                d.set_item("pixel_size", r.pixel)?;
+                d.set_item("nodata", r.nodata)?;
+                let (bytes, reqs) = r.io_totals();
+                d.set_item("bytes_read", bytes)?;
+                d.set_item("requests", reqs)?;
+                d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
+            }
+            Self::Lidar(r) => {
+                let r = r.lock().map_err(poisoned)?;
+                d.set_item("points_read", r.points_read)?;
+                d.set_item("points_used", r.points_used)?;
+                let classes = PyDict::new(py);
+                for (c, n) in &r.classes {
+                    classes.set_item(c, n)?;
+                }
+                d.set_item("classes", classes)?;
+                d.set_item("epsg", r.epsg)?;
+                d.set_item("width", r.size.0)?;
+                d.set_item("height", r.size.1)?;
+                d.set_item("temp_bytes", r.temp_bytes)?;
                 d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
             }
         }
@@ -637,6 +672,182 @@ fn zonal_stats(
     })
 }
 
+/// Opciones de escritura comunes.
+fn cog_options(tile_size: usize, deflate_level: u32) -> CogOptions {
+    CogOptions {
+        tile_size,
+        compression: if deflate_level == 0 {
+            Compression::None
+        } else {
+            Compression::Deflate {
+                level: deflate_level.min(9),
+            }
+        },
+        ..CogOptions::default()
+    }
+}
+
+/// Lanza un trabajo en `engine` (o en el motor compartido).
+fn launch(
+    py: Python<'_>,
+    engine: Option<&Bound<'_, Engine>>,
+    on_progress: Option<Py<PyAny>>,
+    prepare: PrepareFn,
+    report: JobReport,
+) -> PyResult<Job> {
+    let engine = match engine {
+        Some(e) => Arc::clone(&e.get().inner),
+        None => default_engine(py)?,
+    };
+    let run = RunOptions {
+        progress: on_progress.map(progress_callback),
+        ..RunOptions::default()
+    };
+    let handle = engine.spawn_prepared(prepare, run).map_err(to_py)?;
+    Ok(Job {
+        handle,
+        outcome: Mutex::new(Outcome::Running),
+        report,
+        _engine: engine,
+    })
+}
+
+/// Mosaico: une varios rásters (GeoTIFF en teselas o COG, locales o
+/// `http(s)://`) en un COG, sin cargar ninguno completo en memoria. Pueden
+/// tener distinto CRS, resolución y valor sin dato; deben coincidir en número
+/// de bandas y tipo. Vuelve de inmediato con un `Job`.
+///
+/// `method`: qué queda donde hay varios: `"first"` (el primero de la lista),
+/// `"last"`, `"min"` o `"max"`. `resampling`: `"nearest"`, `"bilinear"` o
+/// `"cubic"`. Sin `epsg` ni `resolution`, la salida usa los del primer
+/// archivo. `bbox` (oeste, sur, este, norte, en grados) recorta. `nodata`: el
+/// valor sin dato de la salida y de los archivos que no declaran uno.
+#[pyfunction]
+#[pyo3(signature = (
+    rasters, output, *, method="first", resampling="nearest", epsg=None, resolution=None,
+    bbox=None, nodata=None, tile_size=512, deflate_level=6, engine=None, on_progress=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn mosaic(
+    py: Python<'_>,
+    rasters: Vec<PathBuf>,
+    output: PathBuf,
+    method: &str,
+    resampling: &str,
+    epsg: Option<u32>,
+    resolution: Option<f64>,
+    bbox: Option<[f64; 4]>,
+    nodata: Option<f64>,
+    tile_size: usize,
+    deflate_level: u32,
+    engine: Option<&Bound<'_, Engine>>,
+    on_progress: Option<Py<PyAny>>,
+) -> PyResult<Job> {
+    guard(|| {
+        let mut inputs: Vec<String> = rasters
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let rule = match method {
+            "first" => Rule::First,
+            "last" => {
+                inputs.reverse();
+                Rule::First
+            }
+            "min" => Rule::Min,
+            "max" => Rule::Max,
+            o => {
+                return Err(InvalidInputError::new_err(format!(
+                    "method '{o}' desconocido: use first, last, min o max"
+                )));
+            }
+        };
+        let mut req = MosaicRequest::new(inputs, output);
+        req.rule = rule;
+        req.resampling = match resampling {
+            "nearest" => Resampling::Nearest,
+            "bilinear" => Resampling::Bilinear,
+            "cubic" => Resampling::Cubic,
+            o => {
+                return Err(InvalidInputError::new_err(format!(
+                    "resampling '{o}' desconocido: use nearest, bilinear o cubic"
+                )));
+            }
+        };
+        req.epsg = epsg;
+        req.resolution = resolution;
+        req.bbox = bbox;
+        req.nodata = nodata;
+        req.cog = cog_options(tile_size, deflate_level);
+        let report = Arc::new(Mutex::new(MosaicReport::default()));
+        let rep = Arc::clone(&report);
+        launch(
+            py,
+            engine,
+            on_progress,
+            Box::new(move |p| florast_warp::merge::prepare(&req, p, &rep)),
+            JobReport::Mosaic(report),
+        )
+    })
+}
+
+/// Nubes de puntos LAS/LAZ a ráster: resume los puntos de cada celda en un
+/// COG, sin cargar la nube en memoria. Vuelve de inmediato con un `Job`.
+///
+/// `resolution` es el lado de la celda en unidades del CRS de los archivos.
+/// `statistic`: `"max"`, `"min"`, `"mean"`, `"count"` o `"density"`.
+/// `attribute`: `"z"` o `"intensity"`. `classes`: clases ASPRS que se usan
+/// (p. ej. `[2]`, suelo); por defecto, todas menos el ruido (7 y 18).
+/// `returns`: `"all"`, `"first"` o `"last"`. `bounds` (xmin, ymin, xmax,
+/// ymax) recorta, en el CRS de los archivos. Usa espacio temporal junto a la
+/// salida: 8 bytes por punto.
+#[pyfunction]
+#[pyo3(signature = (
+    files, output, *, resolution, statistic="max", attribute="z", classes=None, returns="all",
+    epsg=None, bounds=None, tile_size=512, deflate_level=6, engine=None, on_progress=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn lidar_to_raster(
+    py: Python<'_>,
+    files: Vec<PathBuf>,
+    output: PathBuf,
+    resolution: f64,
+    statistic: &str,
+    attribute: &str,
+    classes: Option<Vec<u16>>,
+    returns: &str,
+    epsg: Option<u32>,
+    bounds: Option<[f64; 4]>,
+    tile_size: usize,
+    deflate_level: u32,
+    engine: Option<&Bound<'_, Engine>>,
+    on_progress: Option<Py<PyAny>>,
+) -> PyResult<Job> {
+    guard(|| {
+        let mut req = LidarRequest::new(files, output, resolution);
+        req.statistic = PointStat::parse(statistic).map_err(to_py)?;
+        req.attribute = Attribute::parse(attribute).map_err(to_py)?;
+        req.returns = Returns::parse(returns).map_err(to_py)?;
+        // `u16` y no `u8`: PyO3 convierte `bytes` en Vec<u8> sin avisar.
+        req.classes = classes
+            .map(|v| v.into_iter().map(u8::try_from).collect())
+            .transpose()
+            .map_err(|_| InvalidInputError::new_err("classes: las clases van de 0 a 255"))?;
+        req.epsg = epsg;
+        req.bounds = bounds;
+        req.cog = cog_options(tile_size, deflate_level);
+        let report = Arc::new(Mutex::new(LidarReport::default()));
+        let rep = Arc::clone(&report);
+        launch(
+            py,
+            engine,
+            on_progress,
+            Box::new(move |p| florast_lidar::prepare(&req, p, &rep)),
+            JobReport::Lidar(report),
+        )
+    })
+}
+
 /// Versión de FloRast.
 #[pyfunction]
 fn version() -> &'static str {
@@ -650,6 +861,8 @@ fn _florast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Job>()?;
     m.add_function(wrap_pyfunction!(composite, m)?)?;
     m.add_function(wrap_pyfunction!(zonal_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(mosaic, m)?)?;
+    m.add_function(wrap_pyfunction!(lidar_to_raster, m)?)?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add("FloRastError", py.get_type::<PyFloRastError>())?;
     m.add("CancelledError", py.get_type::<CancelledError>())?;

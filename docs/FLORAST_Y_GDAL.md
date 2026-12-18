@@ -6,7 +6,7 @@ Este documento explica, primero en palabras simples, qué es FloRast, en qué es
 sirve; después lo compara con GDAL punto por punto. Distingue siempre entre lo **medido** en este
 proyecto (con su fuente) y lo que es **diseño o cálculo**.
 
-Estado: versión 0.0.1, en desarrollo (Fases 0 a 5 de 6, más la parte vectorial). Probado en
+Estado: versión 0.0.2, en desarrollo (Fases 0 a 5 de 6, más la parte vectorial). Probado en
 Windows 11 con QGIS 4.4.0 (GDAL 3.13.3).
 
 ---
@@ -41,6 +41,8 @@ sea la imagen chica o del tamaño de una región entera.
    la mediana del verano).
 5. Recorta con un polígono (un predio, una comuna, una cuenca).
 6. Calcula estadísticas por polígono (media, mínimo, máximo… del NDVI de cada potrero).
+7. Une rásters en un mosaico, por ejemplo los tiles de un ortomosaico de dron.
+8. Convierte nubes de puntos LiDAR (LAS/LAZ) en modelos de superficie o de terreno.
 
 Todo esto **sin GDAL**: FloRast está escrito en Rust y no depende de bibliotecas de C. Lee y
 escribe GeoTIFF/COG, que GDAL, QGIS, ArcGIS y cualquier SIG abren normalmente.
@@ -97,12 +99,23 @@ Más memoria significa menos descargas repetidas y menos tiempo. Medido en la mi
 
 ### También con fotos de dron
 
-FloRast lee ortomosaicos de dron guardados como GeoTIFF teselado con compresión JPEG, el formato
+FloRast lee ortomosaicos de dron guardados como GeoTIFF con compresión JPEG, el formato
 habitual en OpenAerialMap. Probado con un cañaveral en Uberaba, Brasil (99 millones de píxeles a
 9,4 cm, CC-BY 4.0, GJS Consultoria e Projetos): estadísticas de 105 parcelas de 100 × 100 m en
 **1,4 s con 128 MB**; el mismo cálculo con GDAL + NumPy tardó 8,4 s y cargó ≈ 1 GB. El conteo de
 píxeles por parcela es idéntico; la media difiere a lo más 0,24 %, porque cada programa descomprime
 JPEG con redondeos un poco distintos (el 92,5 % de los valores sale idéntico).
+
+Si el ortomosaico viene **partido en tiles**, `florast.mosaic` los une dentro del límite de memoria.
+Medido con 4 tiles RGBA de 6000 × 6000 píxeles (549 MiB sin comprimir): con un límite de 64 MiB, el
+proceso agregó entre 57 y 62 MiB y tardó 13 s, con un resultado idéntico al de `gdalwarp`.
+
+### Y nubes de puntos LiDAR
+
+`florast.lidar_to_raster` resume los puntos LAS/LAZ por celda (máximo, mínimo, media, conteo o
+densidad). Con 4 millones de puntos y un límite de 16 MiB usó 5,7 MiB; el resultado coincide con PDAL
+(salvo los puntos que caen justo en la línea entre dos celdas, que cada programa asigna distinto).
+Usa 8 bytes de disco temporal por punto. Probado casi solo con nubes sintéticas.
 
 ## 4. FloRast frente a otras herramientas
 
@@ -234,9 +247,9 @@ espectral (Sentinel-2)**.
 | | GDAL | FloRast |
 |---|---|---|
 | Qué es | Biblioteca general de lectura, escritura y transformación de datos geoespaciales | Motor para un flujo concreto: STAC → COG en la nube → reproyección y mosaico → cálculo por bloques → COG |
-| Formatos ráster | 138 controladores en GDAL 3.13.3 (medido en la instalación de QGIS 4.4) | Lee GeoTIFF/COG teselado con Deflate, LZW, ZSTD y JPEG; escribe COG |
+| Formatos ráster | 138 controladores en GDAL 3.13.3 (medido en la instalación de QGIS 4.4) | Lee GeoTIFF/COG con Deflate, LZW, ZSTD y JPEG; escribe COG |
 | Lenguaje | C y C++, con muchas dependencias de C (PROJ, libtiff, curl…) | Rust, sin dependencias de C obligatorias |
-| Madurez | Décadas de uso; base de QGIS, ArcGIS, R, Python geoespacial | Versión 0.0.1, en desarrollo |
+| Madurez | Décadas de uso; base de QGIS, ArcGIS, R, Python geoespacial | Versión 0.0.2, en desarrollo |
 | Búsqueda STAC | Sí: controladores `STACIT` y `STACTA` (presentes en GDAL 3.13.3) | Sí, propia y mínima (búsqueda paginada, con reintentos) |
 | Composición temporal (mediana, percentiles por píxel a lo largo del tiempo) | No como operación propia: se arma con NumPy, xarray o pasos manuales | Sí, integrada y por bloques |
 
@@ -363,10 +376,10 @@ cualquier otro ráster.
 
 - Una sola fuente de datos probada: Sentinel-2 L2A de Earth Search (`sentinel-2-c1-l2a`).
 - Dos algoritmos en QGIS (composición temporal y estadísticas zonales). Faltan el índice sobre
-  capas locales y el mosaico.
+  capas locales, el mosaico y LiDAR, que por ahora se usan desde Python.
 - Polígonos solo en GeoJSON; sin mediana ni percentiles por polígono.
-- Ortomosaicos: solo GeoTIFF teselado (los guardados por franjas, habituales en algunas
-  exportaciones de Pix4D o Metashape, todavía no); JPEG da diferencias de redondeo con GDAL
+- Ortomosaicos: no lee GeoTIFF con las bandas guardadas por separado ni aplica máscaras internas (avisa);
+  el mosaico no iguala colores; JPEG da diferencias de redondeo con GDAL
   (≤ 4 de 255, 92,5 % idéntico).
 - Si una tesela no se puede leer después de todos los reintentos, el trabajo falla con un error
   claro en vez de omitir esa escena.

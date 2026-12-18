@@ -196,7 +196,13 @@ impl Decoder for BoundedDecoder {
                     .map_err(|e| general(format!("datos ZSTD corruptos: {e}")))?;
                 read_bounded(stream, max)
             }
-            Codec::Jpeg => decode_jpeg(&buffer, photometric_interpretation, jpeg_tables, max),
+            Codec::Jpeg => decode_jpeg(
+                &buffer,
+                photometric_interpretation,
+                samples_per_pixel,
+                jpeg_tables,
+                max,
+            ),
         }
     }
 }
@@ -207,6 +213,7 @@ impl Decoder for BoundedDecoder {
 fn decode_jpeg(
     buffer: &[u8],
     photometric: PhotometricInterpretation,
+    samples: u16,
     tables: Option<&[u8]>,
     max: usize,
 ) -> AsyncTiffResult<Vec<u8>> {
@@ -221,21 +228,30 @@ fn decode_jpeg(
     d.set_max_decoding_buffer_size(max);
     d.set_color_transform(match photometric {
         PhotometricInterpretation::YCbCr => ColorTransform::YCbCr,
-        PhotometricInterpretation::RGB => ColorTransform::RGB,
-        PhotometricInterpretation::BlackIsZero | PhotometricInterpretation::WhiteIsZero => {
-            ColorTransform::None
-        }
+        // Bandas independientes. `ColorTransform::None` no sirve con varias:
+        // entrega cada línea separada por bandas. `RGB` las intercala sin
+        // cambiarlas y `CMYK` las intercala invertidas (se deshace abajo).
+        PhotometricInterpretation::RGB
+        | PhotometricInterpretation::BlackIsZero
+        | PhotometricInterpretation::WhiteIsZero => match samples {
+            3 => ColorTransform::RGB,
+            4 => ColorTransform::CMYK,
+            _ => ColorTransform::None,
+        },
         other => {
             return Err(general(format!(
                 "JPEG con interpretación de color {other:?} no soportada"
             )));
         }
     });
-    let out = d
+    let mut out = d
         .decode()
         .map_err(|e| general(format!("datos JPEG corruptos: {e}")))?;
     if out.len() > max {
         return Err(exceeded(max));
+    }
+    if samples == 4 && photometric != PhotometricInterpretation::YCbCr {
+        out.iter_mut().for_each(|v| *v = 255 - *v);
     }
     Ok(out)
 }

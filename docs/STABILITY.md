@@ -265,6 +265,57 @@ de orientación, no como comparación formal de velocidad.
 | Archivos de prueba JPEG de `image-tiff` (`crates/florast-io/tests/jpeg.rs`) | medias a < 0,3 de GDAL (RGB: 99,4 % idénticos; YCbCr con tablas compartidas: 88,3 %) |
 | Compresión no soportada | error claro al abrir ("compresión X no soportada"), antes decía "archivo corrupto" al leer |
 
+## Mosaico de archivos y LiDAR — 2026-12-18
+
+Memoria (`tools/florast-bench/tests/memory_mosaic_lidar.rs`, heap real con el asignador instrumentado,
+4 hilos, release):
+
+| Caso | Datos | Límite | Heap |
+|---|---|---|---|
+| Mosaico de 3 archivos traslapados | 14 MiB | 8 MiB | +5,2 MiB |
+| Mosaico de 12 archivos | 54 MiB | 8 MiB | +5,2 a 6,0 MiB |
+| Mosaico de 12, reproyectado | 54 MiB | 8 MiB | +5,6 a 5,9 MiB (primera reproyección del proceso: hasta 9,2, por la tabla EPSG) |
+| LAZ de 0,5 millones de puntos, media a 0,5 m | 14 MiB | 16 MiB | +5,5 MiB |
+| LAZ de 4 millones de puntos | 114 MiB | 16 MiB | +5,7 MiB |
+
+Exactitud (`tests/reference/compare_mosaic_lidar.py`, GDAL y PDAL de QGIS 4.4.0, límite 64 MiB, datos
+sintéticos salvo `autzen.las`):
+
+| Caso | Resultado |
+|---|---|
+| Mosaico de 6 DEM en la misma grilla, frente a `gdalwarp` | idéntico (2 441 200 píxeles) |
+| Dos zonas UTM, bilineal y cúbico, frente a `gdalwarp -et 0` (exacto) | 100 % a ≤ 0,00013 m |
+| Ídem, vecino más cercano | 99,9998 % (empates entre dos píxeles) |
+| Ídem, frente a `gdalwarp` con su aproximación por defecto | diferencias de hasta 0,05 m (bilineal): son de la aproximación de GDAL |
+| Dos ortomosaicos RGBA con bordes transparentes | idéntico |
+| LAZ de 3 millones de puntos (máx., mín., media, conteo, media de suelo), frente a PDAL `binmode` | 100 % de las celdas a ≤ 0,00004 m; conteos idénticos |
+| Ídem, con puntos justo en la línea entre celdas | 90,8 % de los conteos iguales: PDAL asigna esos puntos a la celda de arriba y FloRast a la de abajo |
+
+Además: mismo resultado con 24 y 256 MiB; 60 archivos LAZ con bytes alterados sin ningún error interno;
+archivos truncados, falsos o inexistentes con error claro; tras error o cancelación no quedan
+temporales ni memoria reservada.
+
+### Tiles de ortomosaico de dron — 2026-12-18
+
+4 tiles sintéticos RGBA de 6000 × 6000 píxeles, con traslape y borde transparente irregular (549 MiB sin
+comprimir; salida de 11 400 × 11 400), frente a `gdalwarp` (`tests/reference/compare_drone_tiles.py`).
+RAM: memoria privada que agregó el proceso completo, en procesos nuevos.
+
+| Formato | Límite 64 MiB | 128 MiB | 256 MiB | Resultado |
+|---|---|---|---|---|
+| Franjas, LZW | +57 a 62 | +98 | +155 | idéntico |
+| Franjas, JPEG RGBA | +67 a 72 | +99 | +152 | 1,3 % de valores distintos |
+| Teselas, JPEG RGBA | +56 a 59 | +98 | +148 | 1,3 % de valores distintos |
+
+Con 64 MiB, el heap del motor (asignador instrumentado) subió de 34 a 39 MiB; el resto es del proceso
+(hilos, asignador). En JPEG, 38 171 de 130 millones de píxeles difieren en más de 4: todos menos uno
+tienen alfa distinta, en el borde semitransparente, donde `gdalwarp` mezcla las dos imágenes. Sin
+comprimir y en teselas Deflate, idéntico a GDAL. Franjas comprimidas de 30 MiB: necesitan 256 MiB; de
+más de 32 MiB se rechazan al abrir.
+
+`florast-io/tests/strips.rs`: franjas de 1, 7, 29, 64 filas y una sola, con y sin compresión, exactas; 400
+archivos alterados sin error interno.
+
 ## Pendiente (sin medir todavía)
 
 | # | Prueba | Estado |

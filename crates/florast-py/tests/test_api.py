@@ -111,6 +111,39 @@ class Api(unittest.TestCase):
             florast.Engine(profile="turbo")
 
 
+class MosaicAndLidar(unittest.TestCase):
+    """Parámetros y errores; los valores se comparan con GDAL y PDAL en
+    tests/reference/compare_mosaic_lidar.py."""
+
+    def test_bad_names_fail_fast(self):
+        with self.assertRaises(florast.InvalidInputError):
+            florast.mosaic(["a.tif"], "x.tif", method="promedio")
+        with self.assertRaises(florast.InvalidInputError):
+            florast.mosaic(["a.tif"], "x.tif", resampling="foo")
+        for kw in [{"statistic": "p90"}, {"attribute": "rojo"}, {"returns": "x"}, {"classes": [300]}]:
+            with self.assertRaises(florast.InvalidInputError):
+                florast.lidar_to_raster(["a.laz"], "x.tif", resolution=1, **kw)
+        # Un texto suelto no es una lista de archivos.
+        with self.assertRaises(TypeError):
+            florast.mosaic("a.tif", "x.tif")
+
+    def test_missing_or_invalid_files(self):
+        tmp = tempfile.mkdtemp()
+        out = os.path.join(tmp, "x.tif")
+        with self.assertRaises(florast.NotFoundError):
+            florast.mosaic([os.path.join(tmp, "no.tif")], out).result()
+        with self.assertRaises(florast.NotFoundError):
+            florast.lidar_to_raster([os.path.join(tmp, "no.laz")], out, resolution=1).result()
+        bad = os.path.join(tmp, "malo.laz")
+        with open(bad, "wb") as f:
+            f.write(b"x" * 4000)
+        with self.assertRaises(florast.CorruptFileError):
+            florast.lidar_to_raster([bad], out, resolution=1).result()
+        with self.assertRaises(florast.InvalidInputError):
+            florast.mosaic([], out).result()
+        self.assertEqual(os.listdir(tmp), ["malo.laz"])
+
+
 class Cancellation(unittest.TestCase):
     def test_cancel_at_random_times(self):
         """Cancela en instantes al azar (búsqueda, apertura, bloques): la

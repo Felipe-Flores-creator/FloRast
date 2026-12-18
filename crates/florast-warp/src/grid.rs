@@ -17,6 +17,44 @@ pub struct LonLatBox {
     pub north: f64,
 }
 
+impl LonLatBox {
+    /// Envolvente `[xmin, ymin, xmax, ymax]` de la región en `crs`.
+    pub fn bounds_in(&self, crs: Crs) -> Result<[f64; 4]> {
+        if !(self.west < self.east && self.south < self.north) {
+            return Err(FloRastError::InvalidInput(format!(
+                "región vacía o invertida: {self:?}"
+            )));
+        }
+        project_bounds(
+            &CrsTransform::new(Crs::Epsg(4326), crs)?,
+            [self.west, self.south, self.east, self.north],
+        )
+        .ok_or_else(|| {
+            FloRastError::InvalidInput(format!(
+                "la región {self:?} no se puede expresar en {crs:?}"
+            ))
+        })
+    }
+}
+
+/// Envolvente `[xmin, ymin, xmax, ymax]` de un rectángulo transformado (con
+/// sus lados densificados), o `None` si ningún punto se puede transformar.
+pub(crate) fn project_bounds(t: &CrsTransform, b: [f64; 4]) -> Option<[f64; 4]> {
+    let mut pts = Vec::with_capacity(4 * DENSIFY);
+    for i in 0..DENSIFY {
+        let f = i as f64 / (DENSIFY - 1) as f64;
+        let x = b[0] + (b[2] - b[0]) * f;
+        let y = b[1] + (b[3] - b[1]) * f;
+        pts.extend([(x, b[1]), (x, b[3]), (b[0], y), (b[2], y)]);
+    }
+    t.apply(&mut pts);
+    let mut o = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for &(x, y) in pts.iter().filter(|p| p.0.is_finite()) {
+        o = [o[0].min(x), o[1].min(y), o[2].max(x), o[3].max(y)];
+    }
+    (o[0] <= o[2]).then_some(o)
+}
+
 /// Hemisferio de una zona UTM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hemisphere {
@@ -66,38 +104,7 @@ impl Grid {
                 "resolución inválida: {res}"
             )));
         }
-        let LonLatBox {
-            west,
-            south,
-            east,
-            north,
-        } = region;
-        if !(west < east && south < north) {
-            return Err(FloRastError::InvalidInput(format!(
-                "región vacía o invertida: {region:?}"
-            )));
-        }
-        let t = CrsTransform::new(Crs::Epsg(4326), crs)?;
-        let mut pts = Vec::with_capacity(4 * DENSIFY);
-        for i in 0..DENSIFY {
-            let f = i as f64 / (DENSIFY - 1) as f64;
-            let lon = west + (east - west) * f;
-            let lat = south + (north - south) * f;
-            pts.extend([(lon, south), (lon, north), (west, lat), (east, lat)]);
-        }
-        t.apply(&mut pts);
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for &(x, y) in pts.iter().filter(|p| p.0.is_finite()) {
-            x0 = x0.min(x);
-            x1 = x1.max(x);
-            y0 = y0.min(y);
-            y1 = y1.max(y);
-        }
-        if x0 > x1 {
-            return Err(FloRastError::InvalidInput(format!(
-                "la región {region:?} no se puede expresar en {crs:?}"
-            )));
-        }
+        let [x0, y0, x1, y1] = region.bounds_in(crs)?;
         let (xa, ya) = ((x0 / res).floor() * res, (y1 / res).ceil() * res);
         let width = ((x1 - xa) / res).ceil().max(1.0) as usize;
         let height = ((ya - y0) / res).ceil().max(1.0) as usize;

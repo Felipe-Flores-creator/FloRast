@@ -66,8 +66,23 @@ impl Resampling {
     }
 }
 
+/// Opciones de [`Warp::with_options`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WarpOptions {
+    /// Remuestreo.
+    pub resampling: Resampling,
+    /// Valor sin dato de la salida (`None`: el de la fuente). Con él, fuentes
+    /// con sin dato distintos, o sin ninguno, quedan comparables.
+    pub nodata: Option<f64>,
+    /// Banda alfa de la fuente (desde 0): donde vale 0 no hay dato.
+    pub alpha: Option<usize>,
+}
+
 struct Core {
     spec: RasterSpec,
+    /// Sin dato de la fuente (el de la salida está en `spec`).
+    src_nodata: Option<f64>,
+    alpha: Option<usize>,
     /// Destino → origen.
     to_src: CrsTransform,
     tgt: Affine,
@@ -106,7 +121,23 @@ impl Warp {
     /// Presenta `src` en `grid` con `resampling`. El origen debe estar
     /// orientado al norte y tener CRS.
     pub fn new(src: Arc<dyn BlockSource>, grid: &Grid, resampling: Resampling) -> Result<Self> {
+        Self::with_options(
+            src,
+            grid,
+            WarpOptions {
+                resampling,
+                nodata: None,
+                alpha: None,
+            },
+        )
+    }
+
+    /// Como [`Warp::new`], con sin dato de salida y canal alfa.
+    pub fn with_options(src: Arc<dyn BlockSource>, grid: &Grid, opts: WarpOptions) -> Result<Self> {
         let s = src.spec();
+        if opts.alpha.is_some_and(|b| b >= s.bands) {
+            return Err(FloRastError::InvalidInput("banda alfa inexistente".into()));
+        }
         if !s.transform.is_north_up() {
             return Err(FloRastError::Unsupported {
                 what: "reproyectar una fuente con rotación".into(),
@@ -116,13 +147,17 @@ impl Warp {
         let st = s.transform.0;
         let src_inv = (st[0], st[1], st[3], st[5]);
         let to_src = CrsTransform::new(grid.crs, s.crs)?;
+        let mut spec = grid.spec_like(s);
+        spec.nodata = opts.nodata.or(s.nodata);
         let mut core = Core {
-            spec: grid.spec_like(s),
+            spec,
+            src_nodata: s.nodata,
+            alpha: opts.alpha,
             to_src,
             tgt: grid.transform,
             src_inv,
             src_size: (s.width, s.height),
-            resampling,
+            resampling: opts.resampling,
             footprint: None,
         };
         core.footprint = footprint(&core, s, grid)?;
@@ -181,6 +216,12 @@ fn footprint(core: &Core, s: &RasterSpec, grid: &Grid) -> Result<Option<Window>>
 impl BlockSource for Warp {
     fn spec(&self) -> &RasterSpec {
         &self.core.spec
+    }
+
+    fn may_touch(&self, window: Window) -> bool {
+        self.core
+            .footprint
+            .is_some_and(|f| f.intersect(&window).is_some())
     }
 
     fn plan(&self, window: Window, ctx: &SourceCtx<'_>) -> Result<Box<dyn ReadPlan>> {
@@ -468,6 +509,7 @@ struct Src<'a, T: Element> {
     swin: Window,
     size: (usize, usize),
     nodata: Option<f64>,
+    alpha: Option<usize>,
     /// Lecturas fuera de la ventana leída (debe quedar en 0).
     misses: std::cell::Cell<usize>,
 }
@@ -486,12 +528,15 @@ impl<T: Element> Src<'_, T> {
             self.misses.set(self.misses.get() + 1);
             return None;
         }
-        let v = self.a[[b, r - sw.row, c - sw.col]].to_f64();
-        match self.nodata {
-            Some(nd) if nd.is_nan() => (!v.is_nan()).then_some(v),
-            Some(nd) => (v != nd).then_some(v),
-            None => (!v.is_nan()).then_some(v),
+        let (r, c) = (r - sw.row, c - sw.col);
+        if let Some(k) = self.alpha
+            && self.a[[k, r, c]].to_f64() == 0.0
+        {
+            return None;
         }
+        // NaN nunca es un dato, aunque el sin dato declarado sea otro valor.
+        let v = self.a[[b, r, c]].to_f64();
+        (!v.is_nan() && self.nodata != Some(v)).then_some(v)
     }
 }
 
@@ -560,7 +605,8 @@ fn resample<T: Element>(
         a,
         swin,
         size: core.src_size,
-        nodata,
+        nodata: core.src_nodata,
+        alpha: core.alpha,
         misses: std::cell::Cell::new(0),
     };
     let fill = match nodata {
@@ -647,6 +693,8 @@ mod tests {
         };
         let core = Core {
             spec: grid.spec_like(&src),
+            src_nodata: None,
+            alpha: None,
             to_src: CrsTransform::new(grid.crs, src.crs).unwrap(),
             tgt: grid.transform,
             src_inv: (699_960.0, 10.0, 6_200_020.0, -10.0),

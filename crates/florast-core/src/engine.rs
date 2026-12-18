@@ -82,6 +82,12 @@ pub trait BlockSource: Send + Sync {
     fn spec(&self) -> &RasterSpec;
     /// Planifica la lectura de `window` (sin E/S).
     fn plan(&self, window: Window, ctx: &SourceCtx<'_>) -> Result<Box<dyn ReadPlan>>;
+    /// `false` solo si es seguro que la fuente no tiene ningún dato en
+    /// `window`. Permite que un mosaico de cientos de fuentes no planifique
+    /// ni recorra las que no tocan el bloque.
+    fn may_touch(&self, _window: Window) -> bool {
+        true
+    }
 }
 
 /// Codificador de bloques de salida (corre en el pool de cómputo).
@@ -167,6 +173,16 @@ impl MapJob {
             scratch: Arc::new(move |w: Window| w.pixels() as u64 * per_pixel),
             halo: 0,
         })
+    }
+
+    /// Trabajo que escribe `source` tal cual en `sink` (mismo tipo y bandas).
+    pub fn copy(source: Arc<dyn BlockSource>, sink: Box<dyn BlockSink>) -> Result<Self> {
+        let map: MapFn = Arc::new(|b, _| {
+            b.first()
+                .map(|b| b.data.clone())
+                .ok_or_else(|| FloRastError::internal("copia sin entrada"))
+        });
+        Ok(Self::new(vec![source], map, sink)?.with_scratch_per_pixel(0))
     }
 
     /// Declara la memoria temporal que usa la función de mapeo por píxel del
@@ -483,6 +499,12 @@ impl Prepare<'_> {
     /// Publica la etapa actual en el progreso (p. ej. "búsqueda STAC").
     pub fn stage(&mut self, name: &str) {
         self.tracker.update(name, 0, 0, true);
+    }
+
+    /// Publica el avance dentro de una etapa larga de la preparación (p. ej.
+    /// puntos leídos). La frecuencia del callback la limita el motor.
+    pub fn progress(&mut self, name: &str, done: usize, total: usize) {
+        self.tracker.update(name, done, total, false);
     }
 
     /// Token de cancelación del trabajo.

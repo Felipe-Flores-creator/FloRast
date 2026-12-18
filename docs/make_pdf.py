@@ -643,7 +643,7 @@ def on_cover(c, doc):
     c.setFont("Segoe-SB", 11)
     c.drawString(M, H - 92 * mm, "Felipe Flores  ·  fundador y desarrollador")
     c.setFont("Segoe", 9.5)
-    c.drawString(M, H - 104 * mm, "Documento explicativo  ·  versión 0.0.1  ·  17 de diciembre de 2026")
+    c.drawString(M, H - 104 * mm, "Documento explicativo  ·  versión 0.0.2  ·  18 de diciembre de 2026")
     c.restoreState()
 
 
@@ -710,8 +710,10 @@ S += bullets([
     "<b>Junta</b> las imágenes en una misma grilla, aunque vengan de zonas UTM distintas.",
     "<b>Calcula un índice</b> (NDVI, NDWI, NBR, EVI), <b>quita las nubes</b> y lo <b>resume en el tiempo</b> "
     "(por ejemplo, la mediana del verano).",
-    "<b>Recorta con un polígono</b>: un predio, una comuna, una cuenca. <i>(Nuevo.)</i>",
-    "<b>Calcula estadísticas por polígono</b>: media, mínimo, máximo, desviación… del NDVI de cada potrero. <i>(Nuevo.)</i>",
+    "<b>Recorta con un polígono</b>: un predio, una comuna, una cuenca.",
+    "<b>Calcula estadísticas por polígono</b>: media, mínimo, máximo, desviación… del NDVI de cada potrero.",
+    "<b>Une rásters en un mosaico</b>, por ejemplo los tiles de un ortomosaico de dron. <i>(Nuevo.)</i>",
+    "<b>Convierte nubes de puntos LiDAR</b> (LAS/LAZ) en modelos de superficie o de terreno. <i>(Nuevo.)</i>",
 ])
 S.append(Spacer(1, 2 * mm))
 S.append(KeepTogether([P("Todo el flujo, en una sola llamada", "h2"), pipeline()]))
@@ -836,6 +838,30 @@ S.append(P("La pequeña diferencia viene de la compresión JPEG: cada programa l
            "un poco distintos (el 92,5 % de los valores sale idéntico y el resto difiere en 1 a 4 de 255). "
            "Una corrida, como orientación.", "note"))
 
+S.append(PageBreak())
+S.append(P("Los tiles de un ortomosaico, en un solo archivo", "h2"))
+S.append(P("Si el ortomosaico viene partido en varios GeoTIFF georreferenciados, <b>florast.mosaic</b> los une dentro "
+           "del límite de memoria. Los bordes transparentes no tapan a la imagen vecina."))
+mos = """motor = florast.Engine(memory_mib=256)      # RAM que puede usar FloRast
+florast.mosaic(["tile_1.tif", "tile_2.tif", "tile_3.tif"], "ortomosaico.tif", engine=motor).result()"""
+mt = Table([[Preformatted(mos, ss["code"])]], colWidths=[CW])
+mt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), GREEN_L), ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+S.append(mt)
+S.append(Spacer(1, 2 * mm))
+S.append(table([
+    ["4 tiles RGBA de 6000 × 6000 px (549 MiB sin comprimir)", "Límite 64 MiB", "Límite 128 MiB", "Límite 256 MiB"],
+    ["Memoria que agregó el proceso", "<b>57 a 62 MiB</b>", "<b>98 MiB</b>", "<b>155 MiB</b>"],
+    ["Tiempo", "13 s", "10 s", "10 s"],
+    ["Resultado frente a gdalwarp", "idéntico", "idéntico", "idéntico"],
+], (0.40, 0.20, 0.20, 0.20)))
+S.append(P("Tiles sintéticos, guardados por franjas con compresión LZW. Con JPEG hay pequeñas diferencias de redondeo y "
+           "en los bordes semitransparentes.", "note"))
+S.append(KeepTogether([P("Y nubes de puntos LiDAR", "h2"), P(
+    "<b>florast.lidar_to_raster</b> resume los puntos LAS/LAZ por celda: altura máxima, mínima o media, conteo y "
+    "densidad. Con 4 millones de puntos y un límite de 16 MiB usó <b>5,7 MiB</b>. El resultado coincide con PDAL, salvo "
+    "los puntos que caen justo en la línea entre dos celdas. Usa 8 bytes de disco temporal por punto.")]))
+
 # ---------------------------------------------------------------- 4. Frente a otras herramientas
 S.append(PageBreak())
 S.append(P("4  ·  FloRast frente a otras herramientas", "h1"))
@@ -942,10 +968,10 @@ S.append(compare_table([
     ["", "GDAL", "FloRast"],
     ["Qué es", "Biblioteca general para leer, escribir y transformar datos geoespaciales",
      "Motor para un flujo concreto: STAC → COG en la nube → reproyección y mosaico → cálculo por bloques → COG, más polígonos"],
-    ["Formatos ráster", "138 controladores (GDAL 3.13.3, medido en QGIS 4.4)", "Lee GeoTIFF/COG teselado (Deflate, LZW, ZSTD, JPEG); escribe COG"],
+    ["Formatos ráster", "138 controladores (GDAL 3.13.3, medido en QGIS 4.4)", "Lee GeoTIFF/COG (Deflate, LZW, ZSTD, JPEG); escribe COG"],
     ["Formatos vectoriales", "Decenas (OGR): GeoPackage, shapefile, GeoJSON…", "GeoJSON (lon/lat o con código EPSG)"],
     ["Lenguaje", "C y C++, con muchas dependencias de C (PROJ, libtiff, curl…)", "Rust, sin dependencias de C obligatorias"],
-    ["Madurez", "Décadas de uso; base de QGIS, ArcGIS, R y el Python geoespacial", "Versión 0.0.1, en desarrollo"],
+    ["Madurez", "Décadas de uso; base de QGIS, ArcGIS, R y el Python geoespacial", "Versión 0.0.2, en desarrollo"],
     ["Composición temporal", "No como operación propia: se arma con NumPy, xarray o pasos manuales",
      "Integrada, por bloques: mediana, media, mín., máx., conteo, percentiles"],
 ]))
@@ -1031,10 +1057,11 @@ S.append(box([P("<b>Se complementan.</b> FloRast escribe el mismo formato (COG) 
                 "en cada paso para asegurar que el resultado es el mismo.", "box")]))
 # ---------------------------------------------------------------- 8. Lo que todavía no hace
 S.append(P("8  ·  Lo que todavía no hace", "h1"))
-S.append(P("FloRast está en su versión 0.0.1 y se especializa en un trabajo. Hoy:", "body"))
+S.append(P("FloRast está en su versión 0.0.2 y se especializa en un trabajo. Hoy:", "body"))
 S += bullets([
     "Lee GeoTIFF y COG; para otros formatos (HDF, NetCDF, JPEG2000, ECW…) o para convertir un archivo suelto, GDAL.",
-    "Desde Python y QGIS ofrece la composición temporal y las estadísticas por polígono, con polígonos en GeoJSON.",
+    "Desde Python ofrece la composición temporal, las estadísticas por polígono (en GeoJSON), el mosaico y LiDAR a ráster; en QGIS, solo las dos primeras.",
+    "El mosaico no iguala colores ni aplica máscaras internas de GeoTIFF. LiDAR no clasifica puntos ni rellena huecos, y se probó casi solo con nubes sintéticas.",
     "Con límites de memoria muy chicos es más lento a propósito: en la región mediana, con 256 MiB, tardó 21 min, "
     "contra 148 s de odc-stac sin límite de memoria. Con más memoria descarga menos y termina antes (64 s en vez de "
     "117 s en la zona de prueba).",

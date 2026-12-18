@@ -9,12 +9,12 @@ rust-version.workspace = true
 
 [dependencies]
 florast-core.workspace = true
+florast-io.workspace = true
 proj-core.workspace = true
 ndarray.workspace = true
 futures.workspace = true
 
 [dev-dependencies]
-florast-io.workspace = true
 proptest.workspace = true
 tokio.workspace = true
 

@@ -7,7 +7,8 @@ Python o un notebook (Jupyter, VS Code), sin QGIS. Incluye **todos los comandos*
 con sus opciones, y recetas listas para copiar.
 
 Versión de FloRast: 0.0.2. Todos los ejemplos de esta guía se probaron con el paquete instalado con
-`pip` en un entorno limpio.
+`pip` en un entorno limpio, salvo el mosaico, LiDAR y los GeoTIFF por franjas: son posteriores al
+paquete 0.0.2, se probaron compilando el repositorio y llegarán a `pip` con la próxima versión.
 
 ---
 
@@ -185,7 +186,7 @@ job = florast.zonal_stats(raster, zones, output, *, band=1, block_size=512, engi
 
 | Opción | Por defecto | Qué es |
 |---|---|---|
-| `raster` | obligatorio | GeoTIFF teselado o COG: ruta local o dirección `https://…`. Compresión: ninguna, Deflate, LZW, ZSTD o JPEG |
+| `raster` | obligatorio | GeoTIFF (por teselas o por franjas) o COG: ruta local o dirección `https://…`. Compresión: ninguna, Deflate, LZW, ZSTD o JPEG |
 | `zones` | obligatorio | Archivo GeoJSON con polígonos o multipolígonos |
 | `output` | obligatorio | Ruta del CSV de salida |
 | `band` | `1` | Número de banda, contando desde 1 |
@@ -329,11 +330,66 @@ atrapa a todos. Cada uno tiene además su tipo propio:
 | `florast.FileError` | Problema con un archivo local: no existe el GeoJSON, sin permiso, disco lleno… |
 | `florast.NetworkError` | Falla de internet o del catálogo, después de reintentar varias veces |
 | `florast.CorruptFileError` | Un archivo está dañado o no es lo que dice ser |
-| `florast.UnsupportedError` | Un formato que FloRast todavía no lee (por ejemplo, un TIFF guardado por franjas) |
+| `florast.UnsupportedError` | Un formato que FloRast todavía no lee (por ejemplo, un TIFF con las bandas guardadas por separado) |
 | `florast.OutOfMemoryError` | El trabajo no cabe en el límite de memoria. Se avisa **antes de empezar** |
 | `florast.CancelledError` | El trabajo se canceló |
 | `florast.InternalError` | Un defecto de FloRast. Por favor, avise al autor |
 | `ValueError` | Un perfil de `Engine` que no existe |
+
+### 4.9 `florast.mosaic`: unir varios rásters
+
+Une varios GeoTIFF en un solo COG. Cada bloque lee solo los archivos que lo tocan, uno a uno: la
+memoria no crece con el número de archivos ni con el tamaño del mosaico. Devuelve un `Job`.
+
+```python
+job = florast.mosaic(rasters, output, *, method="first", resampling="nearest", epsg=None,
+                     resolution=None, bbox=None, nodata=None, tile_size=512, deflate_level=6,
+                     engine=None, on_progress=None)
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `rasters` | obligatorio | Lista de archivos, locales o `https://…`. Pueden tener distinto CRS, resolución y sin dato; deben tener las mismas bandas y el mismo tipo |
+| `output` | obligatorio | Ruta del COG de salida |
+| `method` | `"first"` | Qué queda donde hay varios: `"first"` (el primero de la lista), `"last"`, `"min"` o `"max"` |
+| `resampling` | `"nearest"` | Para los que no calzan con la grilla de salida: `"nearest"`, `"bilinear"` (elevación, reflectancia) o `"cubic"` |
+| `epsg`, `resolution` | los del primero | CRS y tamaño de píxel de la salida |
+| `bbox` | todo | Recorte (oeste, sur, este, norte) en grados |
+| `nodata` | el del primero que lo declare | Sin dato de la salida, y de los archivos que no declaran uno. Con bordes negros, use `nodata=0` |
+
+Si ningún archivo declara sin dato, la salida usa 0 (NaN en decimales), y un 0 válido se guarda como
+1 para no confundirlo con un hueco, como hace `gdalwarp`. El canal alfa se respeta: los bordes
+transparentes no tapan a la imagen vecina. No iguala colores ni difumina las uniones.
+
+### 4.10 `florast.lidar_to_raster`: nubes de puntos a ráster
+
+Resume los puntos de uno o más archivos LAS o LAZ en las celdas de un COG. Devuelve un `Job`.
+
+```python
+job = florast.lidar_to_raster(files, output, *, resolution, statistic="max", attribute="z",
+                              classes=None, returns="all", epsg=None, bounds=None,
+                              tile_size=512, deflate_level=6, engine=None, on_progress=None)
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `files` | obligatorio | Lista de archivos `.las` o `.laz` locales, todos en el mismo CRS |
+| `output` | obligatorio | Ruta del COG de salida |
+| `resolution` | obligatorio | Lado de la celda, en unidades del CRS (metros en UTM) |
+| `statistic` | `"max"` | `"max"`, `"min"`, `"mean"`, `"count"` (puntos por celda) o `"density"` (puntos por unidad de superficie) |
+| `attribute` | `"z"` | `"z"` (altura) o `"intensity"` |
+| `classes` | todas menos ruido | Clases que se usan, p. ej. `[2]` (suelo). Sin indicarlas se descartan 7 y 18 (ruido) |
+| `returns` | `"all"` | `"all"`, `"first"` o `"last"` |
+| `epsg` | el del archivo | CRS, si el archivo no lo declara |
+| `bounds` | todo | Recorte (xmin, ymin, xmax, ymax) en el CRS de los archivos |
+
+- Los puntos marcados como descartados (*withheld*) no se usan.
+- Una celda sin puntos queda sin dato: no se rellenan huecos. En un modelo de terreno de bosque denso,
+  use una celda más grande.
+- No clasifica: para el terreno, el archivo debe traer los puntos de suelo (clase 2).
+- Usa **espacio temporal en disco** junto a la salida: 8 bytes por punto (8 GB por cada mil millones).
+  Se borra siempre al terminar, fallar o cancelar.
+- `job.report()` dice cuántos puntos hay de cada clase.
 
 ---
 
@@ -496,16 +552,50 @@ except florast.isolated.WorkerError as e:
     print("El proceso de cálculo falló, pero este programa sigue:", e.exit_code)
 ```
 
+### 5.10 Unir los tiles de un ortomosaico de dron
+
+Muchos programas de fotogrametría entregan el ortomosaico partido en varios GeoTIFF. Se unen así, con
+el límite de memoria que usted elija:
+
+```python
+import glob
+import florast
+
+motor = florast.Engine(memory_mib=256)          # RAM que puede usar FloRast
+tiles = sorted(glob.glob("entrega_dron/*.tif"))
+job = florast.mosaic(tiles, "ortomosaico.tif", engine=motor)
+while not job.wait(1):
+    print(f"{job.progress()['fraction']:.0%}")
+print(job.result(), job.warnings())
+```
+
+Medido con 4 tiles RGBA de 6000 × 6000 píxeles (549 MiB sin comprimir), por franjas con LZW:
+
+| Límite | Memoria que agregó el proceso | Tiempo |
+|---|---|---|
+| 64 MiB | 57 a 62 MiB | 13 s |
+| 128 MiB | 98 MiB | 10 s |
+| 256 MiB | 155 MiB | 10 s |
+
+El resultado es idéntico al de `gdalwarp` en los tres casos. Tenga en cuenta:
+
+- Los tiles deben estar **georreferenciados**. FloRast une ortomosaicos ya generados; no arma un
+  ortomosaico desde las fotos originales del vuelo (eso lo hace Metashape, Pix4D u OpenDroneMap).
+- Si los bordes son negros en vez de transparentes, agregue `nodata=0`.
+- Si el límite es muy chico para esos archivos, el trabajo falla con `OutOfMemoryError` y dice cuánta
+  memoria necesita. Suba el límite; con franjas o teselas chicas también ayuda `tile_size=256`.
+
 ---
 
 ## 6. Formatos
 
 | | Formato |
 |---|---|
-| Entrada ráster | GeoTIFF teselado o COG, local o `https://`. Compresión: ninguna, Deflate, LZW, ZSTD o JPEG |
+| Entrada ráster | GeoTIFF (por teselas o por franjas) o COG, local o `https://`. Compresión: ninguna, Deflate, LZW, ZSTD o JPEG |
 | Entrada vectorial | GeoJSON con polígonos o multipolígonos, en longitud/latitud (WGS 84) o con su código EPSG en el miembro `crs` (el que escribe QGIS al exportar) |
 | Catálogo de imágenes | STAC; probado con Sentinel-2 L2A de Earth Search (`sentinel-2-c1-l2a`) |
-| Salida ráster | COG: GeoTIFF de una banda, Float32, sin dato = NaN, en UTM WGS 84 |
+| Entrada LiDAR | LAS 1.0 a 1.4 y LAZ, locales |
+| Salida ráster | COG. Composición: una banda Float32 en UTM WGS 84, sin dato = NaN. Mosaico: las bandas y el tipo de los archivos. LiDAR: Float32 (conteo: entero) |
 | Salida de estadísticas | CSV en UTF-8, una fila por polígono |
 | Fechas | Rango `inicio/fin` en formato `AAAA-MM-DDThh:mm:ssZ` (UTC) |
 
@@ -517,12 +607,15 @@ queda un archivo a medias.
 ## 7. Lo que todavía no hace
 
 - Solo Windows de 64 bits.
-- Desde Python hay dos operaciones de cálculo: la composición temporal y las estadísticas por
-  polígono. No hay todavía pendiente, reclasificación ni álgebra entre rásters.
+- Desde Python hay cuatro operaciones: composición temporal, estadísticas por polígono, mosaico y
+  LiDAR a ráster. No hay todavía pendiente, reclasificación ni álgebra entre rásters.
 - Polígonos solo en GeoJSON (un shapefile o GeoPackage se convierte en QGIS).
 - No hay mediana ni percentiles por polígono.
-- No lee GeoTIFF guardados por franjas (algunas exportaciones de Pix4D o Metashape) ni otros formatos
-  (JPEG2000, NetCDF, HDF…). Para eso, GDAL.
+- El modo aislado (`florast.isolated`) no incluye todavía el mosaico ni LiDAR.
+- LiDAR: no clasifica puntos, no rellena huecos y no escribe LAS/LAZ. El mosaico no aplica máscaras
+  internas de GeoTIFF (avisa si hay una).
+- No lee GeoTIFF con las bandas guardadas por separado (*planar*), ni comprimidos en franjas de más de
+  32 MiB cada una, ni otros formatos (JPEG2000, NetCDF, HDF…). Para eso, GDAL.
 - La búsqueda de imágenes está probada solo con Sentinel-2 de Earth Search.
 
 ---

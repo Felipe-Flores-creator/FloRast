@@ -7,6 +7,7 @@ members = [
     "crates/florast-warp",
     "crates/florast-stac",
     "crates/florast-vector",
+    "crates/florast-lidar",
     "crates/florast-py",
     "crates/florast-worker",
     "tools/florast-bench",
@@ -54,6 +55,11 @@ florast-ops = { path = "crates/florast-ops" }
 florast-warp = { path = "crates/florast-warp" }
 florast-stac = { path = "crates/florast-stac" }
 florast-vector = { path = "crates/florast-vector" }
+florast-lidar = { path = "crates/florast-lidar" }
+# LAS/LAZ en Rust puro (MIT y Apache-2.0). Sin `laz-parallel`: usaría el pool
+# global de rayon, fuera del control de hilos del motor.
+las = { version = "0.11.3", features = ["laz"] }
+laz = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Transformaciones CRS en Rust puro (sin rayon ni geo-types).

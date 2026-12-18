@@ -180,6 +180,26 @@ fn format_nodata(v: f64) -> String {
     }
 }
 
+/// XML `GDAL_METADATA` con la escala y el desplazamiento de las bandas, o
+/// `None` si ninguna los tiene (lo inverso de
+/// [`crate::read::parse_gdal_scale_offset`]).
+fn gdal_metadata(spec: &RasterSpec) -> Option<String> {
+    let mut x = String::new();
+    for (b, so) in spec.scale_offset.iter().enumerate() {
+        if so.offset != 0.0 || so.scale != 1.0 {
+            for (name, role, v) in [
+                ("OFFSET", "offset", so.offset),
+                ("SCALE", "scale", so.scale),
+            ] {
+                x.push_str(&format!(
+                    "  <Item name=\"{name}\" sample=\"{b}\" role=\"{role}\">{v}</Item>\n"
+                ));
+            }
+        }
+    }
+    (!x.is_empty()).then(|| format!("<GDALMetadata>\n{x}</GDALMetadata>"))
+}
+
 /// Codificador de teselas COG.
 #[derive(Debug, Clone)]
 pub struct CogEncoder {
@@ -449,6 +469,16 @@ impl CogWriter {
         entries.push(doubles(33550, &[a[1], a[5].abs(), 0.0]));
         entries.push(doubles(33922, &[0.0, 0.0, 0.0, a[0], a[3], 0.0]));
         entries.push(shorts(34735, &geokeys(spec.crs)?));
+        if let Some(xml) = gdal_metadata(&spec) {
+            let mut s = xml.into_bytes();
+            s.push(0);
+            entries.push(Entry {
+                tag: 42112,
+                typ: ASCII,
+                count: s.len() as u64,
+                data: s,
+            });
+        }
         if let Some(nd) = spec.nodata {
             let mut s = format_nodata(nd).into_bytes();
             s.push(0);

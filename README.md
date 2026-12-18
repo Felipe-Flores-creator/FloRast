@@ -50,10 +50,25 @@ job.result()
 filas = florast.read_zonal_csv("ndvi_por_potrero.csv")
 ```
 
-El ráster puede ser local o una URL `http(s)://` (GeoTIFF teselado sin compresión, Deflate, LZW,
-ZSTD o JPEG, como los ortomosaicos de dron). Los polígonos van en GeoJSON (lon/lat o con
+El ráster puede ser local o una URL `http(s)://` (GeoTIFF por teselas o por franjas, sin
+compresión o con Deflate, LZW, ZSTD o JPEG, como los ortomosaicos de dron). Los polígonos van en GeoJSON (lon/lat o con
 código EPSG). Mismo resultado que `gdal_rasterize` + NumPy y que las estadísticas zonales de QGIS
 (ver `docs/STABILITY.md`).
+
+### Mosaicos y LiDAR
+
+```python
+# Une imágenes o modelos de elevación, aunque tengan distinto CRS, resolución o sin dato.
+job = florast.mosaic(["a.tif", "b.tif", "c.tif"], "mosaico.tif")
+
+# LAS/LAZ a modelo de superficie (máximo) y de terreno (puntos de suelo).
+job = florast.lidar_to_raster(["nube.laz"], "dsm.tif", resolution=1.0)
+job = florast.lidar_to_raster(["nube.laz"], "dtm.tif", resolution=1.0,
+                              statistic="mean", classes=[2])
+```
+
+La memoria no depende del número de archivos ni de puntos: cada bloque lee solo lo que lo toca.
+Verificado contra `gdalwarp` y PDAL (ver `docs/STABILITY.md`).
 
 ### Elegir memoria y velocidad
 
@@ -104,6 +119,12 @@ cargo test --workspace
 
 La guía de uso, la comparación con GDAL y la licencia también están en inglés: ver
 [README.en.md](README.en.md) y [docs/en/](docs/en/).
+
+## Aportes de la comunidad
+
+El repositorio es público y recibe aportes de código: haga un *fork*, cree una rama y abra un *pull
+request* contra `main`. Para errores e ideas, un [issue](https://github.com/Felipe-Flores-creator/FloRast/issues).
+Los pasos y las condiciones están en [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Autor y soporte
 

@@ -9,6 +9,9 @@
 //!   tesela, la descompresión en el pool de cómputo con los decodificadores
 //!   acotados de [`crate::decode`]. Luego espera todas las teselas.
 //! - `decode` (pool de cómputo) copia la parte útil de cada tesela al bloque.
+//!
+//! Un GeoTIFF por franjas se lee igual: cada franja es una tesela del ancho
+//! de la imagen.
 
 use std::sync::Arc;
 
@@ -16,7 +19,9 @@ use async_tiff::decoder::DecoderRegistry;
 use async_tiff::metadata::TiffMetadataReader;
 use async_tiff::metadata::cache::ReadaheadMetadataCache;
 use async_tiff::reader::ObjectReader;
-use async_tiff::tags::{PhotometricInterpretation, PlanarConfiguration, SampleFormat};
+use async_tiff::tags::{
+    ExtraSamples, PhotometricInterpretation, PlanarConfiguration, SampleFormat,
+};
 use async_tiff::{TIFF, Tile, TypedArray};
 use florast_core::panic::panic_message;
 use florast_core::{
@@ -32,6 +37,13 @@ use std::panic::AssertUnwindSafe;
 use crate::decode::bounded_registry;
 use crate::guard::{GuardedReader, IoStats, MAX_REQUEST_BYTES, RetryPolicy};
 use crate::store::{Location, StoreOptions, resolve, store_error, tiff_error};
+
+/// Filas por lectura de una imagen sin comprimir guardada en una sola franja.
+const SPLIT_ROWS: u32 = 64;
+
+/// Mayor franja (descomprimida) que se lee: cada una se carga entera, así que
+/// una imagen comprimida en una sola franja no se puede leer por partes.
+const MAX_STRIP_BYTES: u64 = 32 << 20;
 
 fn corrupt_from_panic(url: &str, what: &str, p: &(dyn std::any::Any + Send)) -> FloRastError {
     FloRastError::CorruptFile {
@@ -76,6 +88,8 @@ struct Inner {
     full_height: usize,
     tile_width: usize,
     tile_height: usize,
+    /// Cada "tesela" es una franja del ancho de la imagen.
+    stripped: bool,
     samples: usize,
     dtype: DType,
     registry: DecoderRegistry,
@@ -180,7 +194,10 @@ impl CogSource {
         // corrupto puede hacer panic. Se convierte en un error de archivo.
         let parsed = AssertUnwindSafe(async {
             let mut meta = TiffMetadataReader::try_open(&cache).await?;
-            let ifds = meta.read_all_ifds(&cache).await?;
+            let mut ifds = meta.read_all_ifds(&cache).await?;
+            for d in &mut ifds {
+                d.strips_to_tiles(SPLIT_ROWS);
+            }
             Ok::<_, async_tiff::error::AsyncTiffError>(TIFF::new(ifds, meta.endianness()))
         })
         .catch_unwind()
@@ -209,7 +226,7 @@ impl CogSource {
             .ok_or_else(|| corrupt("el archivo no contiene imágenes".into()))?;
         let (tw, th) = match (d.tile_width(), d.tile_height()) {
             (Some(w), Some(h)) if w > 0 && h > 0 => (w as usize, h as usize),
-            _ => return Err(unsupported("imagen no teselada".into())),
+            _ => return Err(unsupported("imagen sin teselas ni franjas".into())),
         };
         let (w, h) = (d.image_width() as usize, d.image_height() as usize);
         if w == 0 || h == 0 {
@@ -257,6 +274,12 @@ impl CogSource {
             .saturating_mul(th as u64)
             .saturating_mul(samples as u64)
             .saturating_mul(dtype.size_bytes() as u64);
+        if tile_bytes > MAX_STRIP_BYTES && d.is_stripped() {
+            return Err(unsupported(format!(
+                "franjas de {tw}×{th} píxeles ({} MiB), que no se pueden leer por partes,",
+                tile_bytes >> 20
+            )));
+        }
         if tile_bytes > MAX_REQUEST_BYTES {
             return Err(corrupt(format!(
                 "tesela declarada de {tw}×{th}×{samples} ({tile_bytes} bytes) supera el máximo admitido"
@@ -313,6 +336,7 @@ impl CogSource {
         };
         spec.validate()?;
         let registry = bounded_registry(tw as u32, th as u32);
+        let stripped = d.is_stripped();
         Ok(Self {
             inner: Arc::new(Inner {
                 id: next_source_id(),
@@ -324,6 +348,7 @@ impl CogSource {
                 full_height: h,
                 tile_width: tw,
                 tile_height: th,
+                stripped,
                 samples,
                 dtype,
                 registry,
@@ -346,6 +371,56 @@ impl CogSource {
     /// Contadores de E/S (peticiones y bytes leídos) de este archivo.
     pub fn io_stats(&self) -> &Arc<IoStats> {
         self.inner.reader.stats()
+    }
+
+    /// La misma fuente con otro valor sin dato declarado.
+    pub fn with_nodata(mut self, nodata: Option<f64>) -> Self {
+        self.spec.nodata = nodata;
+        self
+    }
+
+    /// Banda (desde 0) que el archivo declara como canal alfa (`ExtraSamples`
+    /// 1 o 2): donde vale 0, el píxel es transparente.
+    pub fn alpha_band(&self) -> Option<usize> {
+        let extra = self.ifd()?.extra_samples()?;
+        let i = extra.iter().position(|e| {
+            matches!(
+                e,
+                ExtraSamples::AssociatedAlpha | ExtraSamples::UnassociatedAlpha
+            )
+        })?;
+        Some(self.inner.samples.checked_sub(extra.len())? + i)
+    }
+
+    /// `true` si el archivo trae una máscara de transparencia interna (una
+    /// IFD con el bit 4 de `NewSubfileType`). FloRast todavía no la aplica.
+    pub fn has_internal_mask(&self) -> bool {
+        self.inner
+            .tiff
+            .ifds()
+            .iter()
+            .any(|d| d.new_subfile_type().is_some_and(|t| t & 4 != 0))
+    }
+
+    /// Cota de la memoria que ocupan las cabeceras de este archivo mientras
+    /// está abierto (posición y tamaño de cada tesela de todas sus IFD).
+    pub fn metadata_bytes(&self) -> u64 {
+        let tables: usize = self
+            .inner
+            .tiff
+            .ifds()
+            .iter()
+            .map(|d| {
+                let n = |v: Option<&[u64]>| v.map_or(0, <[u64]>::len);
+                // 16 por valor de 8: los vectores pueden tener capacidad sobrante.
+                16 * (n(d.tile_offsets()) + n(d.tile_byte_counts())) + 2048
+            })
+            .sum();
+        tables as u64 + 4096
+    }
+
+    fn ifd(&self) -> Option<&async_tiff::ImageFileDirectory> {
+        self.inner.tiff.ifds().get(self.inner.ifd)
     }
 
     /// Número de IFD (resolución completa + overviews).
@@ -631,7 +706,16 @@ fn decode_tile(
         .map_err(|p| corrupt_from_panic(url, &format!("tesela ({tx}, {ty}) malformada"), &*p))?
         .map_err(|e| tiff_error(url, inner.loc.remote, e))?;
     let (data, shape, _) = array.into_inner();
-    let (tw, th, spp) = (inner.tile_width, inner.tile_height, inner.samples);
+    let (tw, spp) = (inner.tile_width, inner.samples);
+    // La última franja de un archivo por franjas no trae relleno.
+    let th = if inner.stripped {
+        let start = ty.saturating_mul(inner.tile_height);
+        inner
+            .tile_height
+            .min(inner.full_height.saturating_sub(start))
+    } else {
+        inner.tile_height
+    };
     if shape != [th, tw, spp] {
         return Err(corrupt(format!(
             "tesela ({tx}, {ty}) con forma {shape:?}, se esperaba [{th}, {tw}, {spp}]"

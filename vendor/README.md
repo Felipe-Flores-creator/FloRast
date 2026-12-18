@@ -4,13 +4,14 @@
 
 Copia de la versión publicada en crates.io con cambios mínimos, aplicada mediante
 `[patch.crates-io]` en el `Cargo.toml` del workspace. El diff exacto contra el
-original está en `async-tiff.florast.patch` (24 líneas).
+original está en `async-tiff.florast.patch`.
 
 | Cambio | Motivo | Cómo se encontró |
 |---|---|---|
 | Feature `zstd` opcional (activa por defecto) | `zstd` arrastra `zstd-sys` (C); FloRast decodifica ZSTD con `ruzstd` (Rust puro) | Revisión de dependencias (Fase 0) |
 | `read_tag_value`: `checked_mul(..).unwrap()` → error, y tope de 256 MiB por valor de etiqueta | Con un conteo corrupto, el `unwrap` hacía panic o `Vec::with_capacity(count)` reservaba ~64 GB y **abortaba el proceso** | Prueba de mutaciones de la Fase 1 (traza con asignador instrumentado) |
 | `IfdReader::read`: `HashMap::with_capacity(tag_count)` acotado a 1024 | `tag_count` es un u64 de la cabecera en BigTIFF: mismo riesgo de reserva gigante | Revisión del mismo código |
+| `ImageFileDirectory::strips_to_tiles`: las franjas se exponen como teselas del ancho de la imagen | async-tiff solo lee TIFF teselados; muchos ortomosaicos de dron vienen por franjas | Pedido de mosaicos de dron (2026-12-18) |
 
 Defectos conocidos que **no** se parchean aquí y que FloRast mitiga por su cuenta
 (`florast-io`):

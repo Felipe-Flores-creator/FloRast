@@ -65,3 +65,40 @@ fn jpeg_with_shared_tables_matches_gdal_within_rounding() {
         );
     }
 }
+
+/// Cuatro bandas (RGB y alfa) y tres bandas que no son RGB, hechas con GDAL:
+/// cada banda debe salir en su lugar y sin invertir.
+#[test]
+fn jpeg_with_alpha_or_plain_bands_matches_gdal() {
+    let want = [
+        [84.489, 84.489],
+        [170.5, 110.5],
+        [84.335, 104.334],
+        [254.983, 0.017],
+    ];
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    for (name, bands) in [
+        ("rgba-jpeg-tiled.tif", 4),
+        ("rgba-jpeg-strips.tif", 4),
+        ("bands3-jpeg-strips.tif", 3),
+    ] {
+        let path = format!("{}/tests/data/{name}", env!("CARGO_MANIFEST_DIR"));
+        for (half, col) in [(0, 0), (1, 60)] {
+            let d = rt.block_on(async {
+                let s = CogSource::open(&path, &StoreOptions::default()).await?;
+                s.read_window(Window::new(col, 0, 60, 90)).await
+            });
+            let Ok(BlockData::U8(a)) = d else {
+                unreachable!("{name}: {d:?}")
+            };
+            assert_eq!(a.dim().0, bands);
+            for (b, w) in a.outer_iter().zip(want) {
+                let got = b.iter().map(|&v| f64::from(v)).sum::<f64>() / 5400.0;
+                assert!((got - w[half]).abs() < 0.3, "{name}: {got} frente a {w:?}");
+            }
+        }
+    }
+}

@@ -26,6 +26,16 @@ Estadísticas zonales por polígono (sin GDAL, con memoria acotada)::
     job.result()
     filas = florast.read_zonal_csv("stats.csv")
 
+Mosaico de varios rásters, sin cargarlos en memoria::
+
+    job = florast.mosaic(["a.tif", "b.tif"], "mosaico.tif")
+
+Nubes de puntos LAS/LAZ a modelo de superficie o de terreno::
+
+    job = florast.lidar_to_raster(["nube.laz"], "dsm.tif", resolution=1.0)
+    job = florast.lidar_to_raster(["nube.laz"], "dtm.tif", resolution=1.0,
+                                  statistic="mean", classes=[2])
+
 Autor: Felipe Flores (fundador y desarrollador). Licencia: ver ``LICENSE``
 (uso libre no comercial y uso interno; incluirlo en un producto o servicio
 comercial para terceros requiere licencia comercial). Contacto y aportes
@@ -49,6 +59,8 @@ from ._florast import (
     OutOfMemoryError,
     UnsupportedError,
     composite,
+    lidar_to_raster,
+    mosaic,
     version,
     zonal_stats,
 )
@@ -91,6 +103,8 @@ __all__ = [
     "OutOfMemoryError",
     "UnsupportedError",
     "composite",
+    "lidar_to_raster",
+    "mosaic",
     "read_zonal_csv",
     "version",
     "zonal_stats",

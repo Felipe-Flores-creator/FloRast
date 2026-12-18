@@ -321,7 +321,7 @@ def on_cover(c, doc):
     c.setFont("Segoe-SB", 11)
     c.drawString(M, H - 92 * mm, "Felipe Flores  ·  fundador y desarrollador")
     c.setFont("Segoe", 9.5)
-    c.drawString(M, H - 104 * mm, "Todos los comandos, con ejemplos  ·  versión 0.0.1  ·  17 de diciembre de 2026")
+    c.drawString(M, H - 104 * mm, "Todos los comandos, con ejemplos  ·  versión 0.0.2  ·  18 de diciembre de 2026")
     c.restoreState()
 
 
@@ -345,8 +345,8 @@ toc = [["Sección", "Contenido"],
        ["1. Antes de empezar", "Qué se necesita, instalación con pip y dónde escribir los comandos"],
        ["2. La idea clave", "Cada comando devuelve un trabajo: resultado, avance y cancelación"],
        ["3. Primer ejemplo completo", "NDVI de verano por potrero, de principio a fin"],
-       ["4. Todos los comandos", "composite, zonal_stats, read_zonal_csv, Engine, Job, modo aislado y errores"],
-       ["5. Recetas", "Nueve ejemplos listos para copiar"],
+       ["4. Todos los comandos", "composite, zonal_stats, mosaic, lidar_to_raster, Engine, Job, modo aislado y errores"],
+       ["5. Recetas", "Diez ejemplos listos para copiar"],
        ["6 a 8", "Formatos, lo que todavía no hace, licencia y contacto"]]
 ACCENT[0] = 0  # la tabla de la portada va en verde
 S.append(md_table(toc))

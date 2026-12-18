@@ -18,6 +18,10 @@ serde_json.workspace = true
 ndarray.workspace = true
 futures.workspace = true
 
+[dev-dependencies]
+florast-lidar.workspace = true
+las.workspace = true
+
 # Sin `[lints] workspace = true`: el asignador instrumentado necesita `unsafe`
 # (implementa `GlobalAlloc` delegando en `System`). Solo herramientas de medición.
 [lints.clippy]

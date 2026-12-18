@@ -24,6 +24,13 @@ classifiers = [
     "Topic :: Scientific/Engineering :: GIS",
 ]
 
+[project.urls]
+Repository = "https://github.com/Felipe-Flores-creator/FloRast"
+Documentation = "https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/GUIA_DE_USO.md"
+"User guide (English)" = "https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md"
+Issues = "https://github.com/Felipe-Flores-creator/FloRast/issues"
+"Contribuir / Contributing" = "https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.md"
+
 [tool.maturin]
 module-name = "florast._florast"
 python-source = "python"

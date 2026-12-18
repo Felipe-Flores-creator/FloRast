@@ -50,10 +50,25 @@ job.result()
 rows = florast.read_zonal_csv("ndvi_by_paddock.csv")
 ```
 
-The raster can be local or an `http(s)://` URL (tiled GeoTIFF, uncompressed or with Deflate, LZW,
-ZSTD or JPEG, such as drone orthomosaics). Polygons are given as GeoJSON (lon/lat or with an EPSG
+The raster can be local or an `http(s)://` URL (tiled or striped GeoTIFF, uncompressed or
+with Deflate, LZW, ZSTD or JPEG, such as drone orthomosaics). Polygons are given as GeoJSON (lon/lat or with an EPSG
 code). Same result as `gdal_rasterize` + NumPy and as QGIS zonal statistics (see
 `docs/STABILITY.md`).
+
+### Mosaics and LiDAR
+
+```python
+# Merges images or elevation models, even with different CRS, resolution or nodata.
+job = florast.mosaic(["a.tif", "b.tif", "c.tif"], "mosaic.tif")
+
+# LAS/LAZ to a surface model (maximum) and a terrain model (ground points).
+job = florast.lidar_to_raster(["cloud.laz"], "dsm.tif", resolution=1.0)
+job = florast.lidar_to_raster(["cloud.laz"], "dtm.tif", resolution=1.0,
+                              statistic="mean", classes=[2])
+```
+
+Memory does not depend on the number of files or points: each block reads only what touches it.
+Checked against `gdalwarp` and PDAL (see `docs/STABILITY.md`, Spanish only).
 
 ### Choosing memory and speed
 
@@ -104,6 +119,12 @@ cargo test --workspace
 | [docs/DESIGN.md](docs/DESIGN.md) | Design and decision log per phase (Spanish only) |
 | [docs/STABILITY.md](docs/STABILITY.md) | Stability tests (memory, cancellation, QGIS) with measured results (Spanish only) |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Performance measurements (Spanish only) |
+
+## Community contributions
+
+The repository is public and accepts code contributions: fork it, create a branch and open a pull
+request against `main`. For bugs and ideas, open an [issue](https://github.com/Felipe-Flores-creator/FloRast/issues).
+Steps and conditions are in [CONTRIBUTING.en.md](CONTRIBUTING.en.md).
 
 ## Author and support
 

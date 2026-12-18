@@ -117,6 +117,7 @@ florast-stac   Búsqueda STAC mínima (POST /search paginado, con reintentos), �
                día solar; `composite`: el caso emblemático como función de biblioteca
 florast-vector Polígonos sin GDAL (GeoJSON en streaming), rasterizado por bloques,
                máscara de polígonos (recorte) y estadísticas zonales
+florast-lidar  LAS/LAZ → ráster por bloques con índice temporal en disco (§10 decies)
 florast-py     Bindings PyO3 (abi3), paquete de Python `florast` (incluye el modo aislado)
 florast-worker Trabajador en proceso separado (JSON por líneas); va dentro de la wheel
 florast-qgis   Complemento QGIS (Python puro) con proveedor de Processing (`qgis/florast_qgis`)
@@ -638,10 +639,58 @@ Ver `BENCHMARKS.md` ("Lecturas repetidas y región grande", "Ortomosaico de dron
 ### Deuda técnica
 - Región grande: 2,83 lecturas por tesela con 1 GiB. Opciones: caché de bytes comprimidos (≈ la
   mitad de memoria por tesela), o franjas más altas cuando sobra memoria.
-- GeoTIFF por franjas (sin teselas): habitual en algunas exportaciones de Pix4D o Metashape; hoy se
-  rechaza.
+- ~~GeoTIFF por franjas~~: resuelto el 2026-12-18 (§10 decies).
 - Igualdad bit a bit con GDAL en JPEG: exigiría imitar el IDCT y el remuestreo de croma de libjpeg.
 - Valor por defecto de la caché según el tipo de trabajo (nube o local), con medición.
+
+## 10 decies. Mosaico de archivos y LiDAR (2026-12-18)
+
+Pedido del usuario: asegurar que la librería arme mosaicos controlando la memoria, y agregar LiDAR.
+Alcance: librería (Rust y Python), sin complemento de QGIS.
+
+### Mosaico (`florast_warp::merge`, `florast.mosaic`)
+- `Mosaic` ya leía sus fuentes una a una, pero solo servía dentro de la composición STAC: exigía una
+  misma grilla y no estaba en Python. `merge` abre los archivos, calcula la grilla (la del primero
+  extendida, para copiar exacto lo que calza) y pone un `Warp` por archivo.
+- `BlockSource::may_touch`: cada bloque descarta las fuentes que no lo tocan, sin planificarlas.
+- `WarpOptions`: sin dato de salida distinto del de la fuente, y canal alfa. Sin esto, una imagen sin
+  nodata o RGBA tapaba a sus vecinas con su borde.
+- Con varias bandas, "gana la primera" se decide por píxel completo, no por banda: antes, un píxel RGB
+  con una banda en 0 tomaba esa banda de otra imagen.
+- Las cabeceras de los archivos se reservan en el presupuesto: es lo único que crece con su número.
+- `CogWriter` escribe `SCALE`/`OFFSET` (antes se perdían).
+
+### Tiles de dron (GeoTIFF por franjas y JPEG con alfa)
+- Cada franja se lee como una tesela del ancho de la imagen (`strips_to_tiles`, en la copia de
+  `async-tiff`). La caché y el cálculo de memoria no cambian. La última franja es más corta.
+- Una imagen sin comprimir en una sola franja se divide en lecturas de 64 filas. Una franja comprimida
+  no se puede dividir: con más de 32 MiB se rechaza al abrir, porque varios bloques a la vez se quitaban
+  la memoria y el trabajo fallaba tras 30 s de espera.
+- JPEG RGBA fallaba con "archivo corrupto", y JPEG de 3 bandas no RGB habría salido desordenado:
+  `jpeg-decoder` sin conversión de color no intercala las bandas.
+- Donde se traslapan bordes semitransparentes, `gdalwarp` mezcla las dos imágenes; FloRast deja la
+  primera.
+
+### LiDAR (`florast-lidar`, `florast.lidar_to_raster`)
+- Los puntos vienen en cualquier orden y la salida se escribe por bloques. Alternativas: (a) la grilla
+  completa en memoria: depende del tamaño de la salida; (b) releer la nube por franjas: descomprime LAZ
+  varias veces; (c) **índice temporal en disco**, elegida: una pasada, escritura secuencial, 8 bytes por
+  punto (celda dentro del bloque y valor `f32`), agrupados por bloque en un buffer fijo.
+- El buffer es 1/8 del límite (256 KiB a 32 MiB); el lote de lectura, 1/32 (hasta 1 MiB: es lo que
+  tarda en notarse una cancelación). La lista de tramos también se reserva.
+- `las` 0.11 + `laz` 0.14 (Rust puro). Sin `laz-parallel`, que usaría el pool global de rayon.
+- Las cabeceras variables (VLR/EVLR) se miden antes de abrir el archivo, para no cargar una que no cabe.
+- Límite entre celdas: el punto va a la derecha y abajo (convención de píxel de GDAL). PDAL lo pone
+  arriba, porque cuenta las filas desde abajo.
+
+### Deuda técnica
+- La lectura de LAZ usa un hilo. Se puede leer un archivo por hilo, con un índice por cada uno.
+- El modo aislado no incluye estas dos operaciones.
+- Máscaras internas de GeoTIFF en el mosaico (hoy solo se avisa).
+- GeoTIFF con las bandas por separado (*planar*).
+- Relleno de huecos en modelos de terreno; lectura parcial de COPC por región.
+- La primera reproyección del proceso carga la tabla EPSG de `proj-core` (≈ 4 MiB, una vez), fuera del
+  presupuesto: entra en el margen documentado.
 
 ## 11. Próximos pasos
 
