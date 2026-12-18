@@ -6,7 +6,7 @@ This document first explains, in plain words, what FloRast is, where it does bet
 for; then it compares it with GDAL point by point. It always separates what was **measured** in
 this project (with its source) from what is **design or estimation**.
 
-Status: version 0.0.2, under development (phases 0 to 5 of 6, plus the vector part). Tested on
+Status: version 0.0.3, under development (phases 0 to 5 of 6, plus the vector part). Tested on
 Windows 11 with QGIS 4.4.0 (GDAL 3.13.3).
 
 The source documents cited below (`DESIGN.md`, `STABILITY.md`, `BENCHMARKS.md`) are in Spanish.
@@ -253,7 +253,7 @@ espectral (Sentinel-2)**.
 | What it is | General library for reading, writing and transforming geospatial data | Engine for one specific workflow: STAC → COG in the cloud → reprojection and mosaic → block computation → COG |
 | Raster formats | 138 drivers in GDAL 3.13.3 (measured in the QGIS 4.4 installation) | Reads GeoTIFF/COG with Deflate, LZW, ZSTD and JPEG; writes COG |
 | Language | C and C++, with many C dependencies (PROJ, libtiff, curl…) | Rust, no mandatory C dependencies |
-| Maturity | Decades of use; the foundation of QGIS, ArcGIS, R and geospatial Python | Version 0.0.2, under development |
+| Maturity | Decades of use; the foundation of QGIS, ArcGIS, R and geospatial Python | Version 0.0.3, under development |
 | STAC search | Yes: `STACIT` and `STACTA` drivers (present in GDAL 3.13.3) | Yes, its own minimal one (paginated search, with retries) |
 | Temporal composite (per-pixel median, percentiles over time) | Not as a built-in operation: put together with NumPy, xarray or manual steps | Yes, built in and block by block |
 

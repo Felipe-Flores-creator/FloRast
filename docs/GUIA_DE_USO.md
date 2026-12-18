@@ -6,9 +6,9 @@ Esta guía explica cómo usar FloRast como **librería de Python**: desde un scr
 Python o un notebook (Jupyter, VS Code), sin QGIS. Incluye **todos los comandos** de la librería,
 con sus opciones, y recetas listas para copiar.
 
-Versión de FloRast: 0.0.2. Todos los ejemplos de esta guía se probaron con el paquete instalado con
-`pip` en un entorno limpio, salvo el mosaico, LiDAR y los GeoTIFF por franjas: son posteriores al
-paquete 0.0.2, se probaron compilando el repositorio y llegarán a `pip` con la próxima versión.
+Versión de FloRast: 0.0.3. Todos los ejemplos de esta guía se probaron con el paquete instalado con
+`pip` en un entorno limpio. El mosaico, LiDAR y los GeoTIFF por franjas necesitan la versión 0.0.3 o
+posterior.
 
 ---
 
@@ -41,7 +41,7 @@ línea) y la tercera instala FloRast. Para comprobar que quedó instalado:
 python -c "import florast; print(florast.__version__)"
 ```
 
-Debe mostrar el número de versión, por ejemplo `0.0.2`.
+Debe mostrar el número de versión, por ejemplo `0.0.3`.
 
 Otros comandos útiles:
 

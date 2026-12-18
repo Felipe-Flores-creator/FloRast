@@ -13,7 +13,7 @@ dentro de un límite de memoria fijo y con cancelación en milisegundos.
 > **¿En qué se diferencia de GDAL? ¿Cuándo conviene uno u otro?** Ver
 > [docs/FLORAST_Y_GDAL.md](docs/FLORAST_Y_GDAL.md).
 
-Estado: **0.0.2, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
+Estado: **0.0.3, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
 `pip install florast` (Windows de 64 bits).
 
 ## Uso desde Python

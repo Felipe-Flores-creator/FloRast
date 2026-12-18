@@ -10,7 +10,7 @@ las reproyecta a una grilla común (aunque crucen zonas UTM), calcula un índice
 máscara de nubes y lo resume en el tiempo (mediana, media, percentiles…). Todo por bloques,
 dentro de un límite de memoria fijo y con cancelación en milisegundos. No necesita GDAL.
 
-Estado: **0.0.2, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
+Estado: **0.0.3, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
 
 ## Instalación
 
@@ -127,7 +127,7 @@ FloRast searches a STAC catalog for Sentinel-2 scenes, reads them piece by piece
 cloud mask and summarises it over time (median, mean, percentiles…). Everything runs block by
 block, within a fixed memory limit and with millisecond cancellation. No GDAL required.
 
-Status: **0.0.2, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
+Status: **0.0.3, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
 
 ```
 pip install florast
