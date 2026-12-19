@@ -339,7 +339,7 @@ Rendimiento observado (una corrida, no es benchmark): NDVI de 3000×2500 px leye
 - Presupuesto de memoria explícito (hoy solo se acotan los bloques en vuelo): Fase 2.
 - Fuentes con configuración planar y más de una banda: no soportadas.
 - El gancho de panic por defecto imprime en stderr los panics capturados: en la Fase 5 se instalará un gancho que los mande al registro.
-- Licencias del workspace: resuelto el 2026-12-15 con la licencia propia `LICENSE` (uso libre con reconocimiento; ver README).
+- Licencias del workspace: resuelto el 2026-12-15 con una licencia propia; **reemplazada por MIT el 2026-12-19** (la de GDAL), por decisión del autor.
 - Reportar y proponer upstream los defectos de `async-tiff` (requiere aprobación).
 
 ## 10 quater. Registro de la Fase 2 — memoria y paralelismo (2026-12-13)
@@ -691,6 +691,33 @@ Alcance: librería (Rust y Python), sin complemento de QGIS.
 - Relleno de huecos en modelos de terreno; lectura parcial de COPC por región.
 - La primera reproyección del proceso carga la tabla EPSG de `proj-core` (≈ 4 MiB, una vez), fuera del
   presupuesto: entra en el margen documentado.
+
+## 10 undecies. Superresolución de Sentinel-2 (2026-12-19)
+
+Crate `florast-sr`, `florast.super_resolve` en Python.
+
+**Modelo.** SEN2SRLite (ESA OpenSR), pesos CC0-1.0, compatibles con MIT. Se descartó DSen2: su código es
+GPL-3.0. En los pesos publicados todos los bloques de atención reciben la misma entrada y la salida usa solo el
+primero y el último (lo dice el propio código de SEN2SR): se guardan esos dos, con las convoluciones de
+entrenamiento fusionadas (`tools/sr-weights/convert.py`). Quedan 53 560 y 42 270 parámetros, 0,4 MB en total.
+
+**Inferencia.** Rust puro, sin ONNX Runtime ni PyTorch (traen C++ y no respetan el presupuesto). Cada fila de
+una convolución es un producto de matrices con `matrixmultiply`, que ya venía con `ndarray`.
+
+**Memoria.** `SuperResolved` es una fuente de bloques: declara el costo de cada bloque y el motor lo reserva
+antes de lanzarlo. La red corre por recortes de 96 × 96 píxeles, así que sus mapas internos no dependen del
+bloque.
+
+**Sin costuras.** Las convoluciones no usan relleno: cada bloque lee exactamente lo que influye en él (6
+píxeles de la red, 2 de la corrección y 8 para rellenar los sin dato). El resultado no depende del tamaño de
+bloque ni del recorte (±1 por redondeo).
+
+**Coherencia con el dato.** SEN2SR impone las frecuencias bajas con una FFT sobre recortes fijos, que haría
+depender el resultado del recorte. Aquí el promedio de los píxeles finos de cada píxel original se iguala a su
+valor: es local, exacto y fácil de explicar. Por eso **la salida no es idéntica a la de SEN2SR**, y no se comparó
+con su versión en PyTorch.
+
+**Pendiente:** bandas de 20 m a 2,5 m (SEN2SR publica esa tercera red), modo aislado y enmascarar nubes.
 
 ## 11. Próximos pasos
 

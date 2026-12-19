@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "Si usa FloRast, cítelo así. / If you use FloRast, please cite it as below."
+title: "FloRast"
+abstract: "Motor ráster en Rust para imágenes satelitales a gran escala, con memoria acotada."
+type: software
+authors:
+  - given-names: Felipe
+    family-names: Flores Cuadra
+license: MIT
+repository-code: "https://github.com/Felipe-Flores-creator/FloRast"

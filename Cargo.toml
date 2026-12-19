@@ -8,6 +8,7 @@ members = [
     "crates/florast-stac",
     "crates/florast-vector",
     "crates/florast-lidar",
+    "crates/florast-sr",
     "crates/florast-py",
     "crates/florast-worker",
     "tools/florast-bench",
@@ -15,10 +16,10 @@ members = [
 exclude = ["vendor/async-tiff"]
 
 [workspace.package]
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
-license-file = "LICENSE"
-authors = ["Felipe Flores <felipe.ignacio.geo@gmail.com>"]
+license = "MIT"
+authors = ["Felipe Flores Cuadra <felipe.ignacio.geo@gmail.com>"]
 rust-version = "1.95"
 
 [workspace.lints.rust]
@@ -56,6 +57,7 @@ florast-warp = { path = "crates/florast-warp" }
 florast-stac = { path = "crates/florast-stac" }
 florast-vector = { path = "crates/florast-vector" }
 florast-lidar = { path = "crates/florast-lidar" }
+florast-sr = { path = "crates/florast-sr" }
 # LAS/LAZ en Rust puro (MIT y Apache-2.0). Sin `laz-parallel`: usaría el pool
 # global de rayon, fuera del control de hilos del motor.
 las = { version = "0.11.3", features = ["laz"] }

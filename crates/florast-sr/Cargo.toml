@@ -1,0 +1,21 @@
+[package]
+name = "florast-sr"
+description = "FloRast: superresolución de Sentinel-2 con redes neuronales, por bloques y con memoria acotada"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+florast-core.workspace = true
+florast-io.workspace = true
+florast-warp.workspace = true
+florast-stac.workspace = true
+futures.workspace = true
+ndarray.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

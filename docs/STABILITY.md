@@ -316,6 +316,43 @@ más de 32 MiB se rechazan al abrir.
 `florast-io/tests/strips.rs`: franjas de 1, 7, 29, 64 filas y una sola, con y sin compresión, exactas; 400
 archivos alterados sin error interno.
 
+## Superresolución — 2026-12-19
+
+### Calidad
+
+`tests/reference/compare_sr.py`. Escenas reales de ~10 × 10 km (O'Higgins, 2026-02-16; Santiago, 2026-02-06),
+degradadas por promedio y reconstruidas (protocolo de Wald). Error: RMSE de reflectancia respecto de la banda
+original, frente a la interpolación cúbica.
+
+| Caso | Cambio del error | Correlación del detalle: cúbica → red |
+|---|---|---|
+| 20 m desde 40 m, agrícola | **−49,4 %** (de −29 % en B12 a −63 % en B8A) | 0,85–0,89 → 0,94–0,98 |
+| 20 m desde 40 m, urbano | **−44,2 %** (de −17 % en B12 a −60 % en B8A) | 0,76–0,84 → 0,87–0,97 |
+| 2,5 m desde 10 m, par de referencia de SEN2SR (una imagen) | −4,0 % | 0,44–0,48 → 0,48–0,52 |
+| 10 m desde 40 m, agrícola | −2,0 % | 0,44–0,52 → 0,46–0,52 |
+| 10 m desde 40 m, urbano | 0,0 % (B04 empeora 1,7 %) | 0,32–0,36 → 0,33–0,36 |
+
+Límites: son dos zonas y una imagen de referencia; el protocolo de Wald supone que lo aprendido vale igual una
+escala más abajo; y la red de 2,5 m no se entrenó para ir de 40 a 10 m. El RMSE no premia los bordes nítidos.
+
+### Memoria
+
+`florast-bench/tests/memory_sr.rs`, asignador instrumentado, bandas sintéticas en teselas de 1024:
+
+| Producto | Imagen (píxeles de 10 m) | Salida | Presupuesto | Heap agregado | Tiempo |
+|---|---|---|---|---|---|
+| 2,5 m | 512² | 32 MiB | 128 MiB | +54,5 MiB | 1,2 s (4 hilos) |
+| 2,5 m | 2048² | 512 MiB | 128 MiB | +66,8 MiB | 19,2 s (4 hilos) |
+| 2,5 m | 2048² | 512 MiB | 512 MiB | +119,0 MiB | 12,4 s (8 hilos) |
+| 10 m | 1024² | 20 MiB | 256 MiB | +120,3 MiB | 3,6 s (4 hilos) |
+| 10 m | 4096² | 320 MiB | 256 MiB | +165,1 MiB | 48,2 s (4 hilos) |
+| 10 m | 4096² | 320 MiB | 512 MiB | +327,9 MiB | 30,5 s (8 hilos) |
+
+### Valores
+
+`florast-sr/tests/super_resolve.rs`: promedios iguales al dato original (±0,5 por redondeo), sin dato conservado,
+bandas de 10 m intactas, mismo resultado con bloques de 512 y 80 píxeles y al recortar, y errores claros.
+
 ## Pendiente (sin medir todavía)
 
 | # | Prueba | Estado |

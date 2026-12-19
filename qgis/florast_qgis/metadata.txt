@@ -16,4 +16,4 @@ tags=raster,sentinel-2,stac,ndvi,composite,rust,processing
 experimental=True
 deprecated=False
 hasProcessingProvider=yes
-license=GPL-2.0-or-later (plugin only; the FloRast library has its own license / solo el complemento; la librería FloRast tiene su propia licencia)
+license=GPL-2.0-or-later (plugin only; the FloRast library is MIT / solo el complemento; la librería FloRast es MIT)

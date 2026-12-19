@@ -3,7 +3,7 @@ name = "florast-warp"
 description = "FloRast: reproyección por bloque de salida, remuestreo y mosaico"
 version.workspace = true
 edition.workspace = true
-license-file.workspace = true
+license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 

@@ -13,7 +13,7 @@ block, within a fixed memory limit and with millisecond cancellation.
 > **How is it different from GDAL? When should you use one or the other?** See
 > [docs/en/FLORAST_AND_GDAL.md](docs/en/FLORAST_AND_GDAL.md).
 
-Status: **0.0.3, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
+Status: **0.0.4, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
 `pip install florast` (64-bit Windows).
 
 ## Using it from Python
@@ -69,6 +69,23 @@ job = florast.lidar_to_raster(["cloud.laz"], "dtm.tif", resolution=1.0,
 
 Memory does not depend on the number of files or points: each block reads only what touches it.
 Checked against `gdalwarp` and PDAL (see `docs/STABILITY.md`, Spanish only).
+
+### Sentinel-2 super-resolution (machine learning)
+
+```python
+region = dict(bbox=(-71.10, -34.45, -70.99, -34.36), datetime="2026-01-01T00:00:00Z/2026-02-28T23:59:59Z")
+engine = florast.Engine(memory_mib=256)        # the network respects this limit too
+
+# All ten bands at 10 m: the 20 m ones (red edge, SWIR) are refined using the 10 m ones as a guide.
+florast.super_resolve("field_10m.tif", resolution=10, engine=engine, **region).result()
+
+# Red, green, blue and near infrared, from 10 m to 2.5 m.
+florast.super_resolve("field_2m5.tif", resolution=2.5, engine=engine, **region).result()
+```
+
+No graphics card or PyTorch needed. Measured against cubic interpolation: at 10 m, **44 to 49 % less
+error**; at 2.5 m, sharper edges but only **0 to 4 % less error**. The added detail is an estimate, not a
+measurement: the average of each original pixel is preserved.
 
 ### Choosing memory and speed
 
@@ -128,26 +145,23 @@ Steps and conditions are in [CONTRIBUTING.en.md](CONTRIBUTING.en.md).
 
 ## Author and support
 
-FloRast is created and maintained by **Felipe Flores**, founder and developer, who is responsible
+FloRast is created and maintained by **Felipe Flores Cuadra**, founder and developer, who is responsible
 for all of its support and maintenance. Contact: felipe.ignacio.geo@gmail.com
 
 ## License
 
-[FloRast free non-commercial use and commercial license 1.2](LICENSE) (in Spanish). An
-[English translation](LICENSE.en.md) is provided for convenience only; **the Spanish text in
-`LICENSE` is the only legally binding version**. In short:
+FloRast is released under the **[MIT](LICENSE)** license, the same as GDAL. You may use, modify,
+distribute and sell it, including inside commercial and closed-source products.
 
-- **Free** for personal, educational and research use, for non-profit organisations, public
-  institutions, internal use within companies (even to produce analyses or reports that are sold)
-  and in open-source software under an OSI-approved license.
-- **A paid commercial license is required** to include FloRast in a program, product or service
-  (including SaaS or an API) offered to third parties for profit.
-- **You may not** modify it, create derivative works, sell it or repackage it, except to propose
-  changes to the official repository (see [CONTRIBUTING.en.md](CONTRIBUTING.en.md)).
-- **In commercial use** you must include the attribution: *"This product uses FloRast, developed by
-  Felipe Flores Cuadra (founder and developer)."*
-- **Commercial licenses and voluntary contributions**: write to felipe.ignacio.geo@gmail.com.
+**The condition is attribution:** every copy of FloRast, or product that includes it, must keep the
+notice *"Copyright (c) 2026 Felipe Flores Cuadra"* and the license text. To mention it in documents,
+credits or publications:
 
-The **QGIS plugin** (`qgis/` folder) is separate and is released under the **GPL version 2 or
-later** ([qgis/LICENSE](qgis/LICENSE)), as required by the official QGIS plugin repository. The
-third-party libraries used by FloRast keep their own licenses.
+> This product uses FloRast, developed by Felipe Flores Cuadra.
+
+It comes without warranty. Third-party components keep their own licenses ([THIRD_PARTY.md](THIRD_PARTY.md)).
+
+Versions 0.0.1 to 0.0.3 were published under the previous license; MIT applies from 0.0.4 on.
+
+The **QGIS plugin** (`qgis/` folder) is separate and is released under the **GPL version 2 or later**
+([qgis/LICENSE](qgis/LICENSE)), as required by the official QGIS plugin repository.

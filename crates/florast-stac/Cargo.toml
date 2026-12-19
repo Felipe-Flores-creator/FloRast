@@ -3,7 +3,7 @@ name = "florast-stac"
 description = "FloRast: búsqueda STAC mínima y composición temporal desde un catálogo"
 version.workspace = true
 edition.workspace = true
-license-file.workspace = true
+license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 

@@ -321,7 +321,7 @@ def on_cover(c, doc):
     c.setFont("Segoe-SB", 11)
     c.drawString(M, H - 92 * mm, "Felipe Flores  ·  fundador y desarrollador")
     c.setFont("Segoe", 9.5)
-    c.drawString(M, H - 104 * mm, "Todos los comandos, con ejemplos  ·  versión 0.0.3  ·  18 de diciembre de 2026")
+    c.drawString(M, H - 104 * mm, "Todos los comandos, con ejemplos  ·  versión 0.0.4  ·  19 de diciembre de 2026")
     c.restoreState()
 
 

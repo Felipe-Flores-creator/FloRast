@@ -89,6 +89,9 @@ pub struct Item {
     /// Huella `[oeste, sur, este, norte]`.
     #[serde(default)]
     pub bbox: Option<Vec<f64>>,
+    /// Contorno real de la imagen (GeoJSON).
+    #[serde(default)]
+    pub geometry: Option<Value>,
     /// Propiedades.
     pub properties: BTreeMap<String, Value>,
     /// Assets por clave (p. ej. `red`, `nir`, `scl`).
@@ -112,6 +115,27 @@ impl Item {
     /// Fecha y hora de adquisición (texto RFC 3339).
     pub fn datetime(&self) -> Option<&str> {
         self.text("datetime")
+    }
+
+    /// `true` si el contorno de la imagen contiene el punto (grados). Sin
+    /// contorno se usa la huella; sin ninguno, se supone que sí.
+    pub fn covers(&self, lon: f64, lat: f64) -> bool {
+        if let Some(g) = &self.geometry {
+            let polygons: Vec<&Value> = match g["type"].as_str() {
+                Some("Polygon") => vec![&g["coordinates"]],
+                Some("MultiPolygon") => g["coordinates"].as_array().into_iter().flatten().collect(),
+                _ => Vec::new(),
+            };
+            if !polygons.is_empty() {
+                return polygons.iter().any(|p| in_ring(&p[0], lon, lat));
+            }
+        }
+        match self.bbox.as_deref() {
+            Some([w, s, e, n]) | Some([w, s, _, e, n, _]) => {
+                (*w..=*e).contains(&lon) && (*s..=*n).contains(&lat)
+            }
+            _ => true,
+        }
     }
 
     /// Código EPSG (`proj:code` = `"EPSG:32719"` o `proj:epsg` = 32719).
@@ -151,6 +175,23 @@ impl Item {
         let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
         Some(format!("{y:04}-{m:02}-{d:02}"))
     }
+}
+
+/// Punto dentro de un anillo GeoJSON (regla par-impar).
+fn in_ring(ring: &Value, x: f64, y: f64) -> bool {
+    let pts: Vec<(f64, f64)> = ring
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?)))
+        .collect();
+    let mut inside = false;
+    for (a, b) in pts.iter().zip(pts.iter().cycle().skip(1)) {
+        if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// Segundos desde 1970-01-01T00:00:00Z de `AAAA-MM-DDTHH:MM:SS[.f](Z|±HH:MM)`.

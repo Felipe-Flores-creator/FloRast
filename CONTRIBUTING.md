@@ -5,18 +5,13 @@
 Gracias por querer mejorar FloRast. Se aceptan propuestas de cambios (*pull requests*) al
 repositorio oficial: https://github.com/Felipe-Flores-creator/FloRast
 
-## Antes de empezar: lo que dice la licencia
+## Antes de empezar: la licencia
 
-FloRast no es software de código abierto: su licencia ([LICENSE](LICENSE), versión 1.2) prohíbe
-modificarlo o distribuir versiones modificadas, **salvo para proponer cambios a este repositorio**
-(sección 1 f). En la práctica:
+FloRast es software libre con licencia MIT ([LICENSE](LICENSE)). Puede hacer un *fork*, cambiarlo y usarlo
+como quiera, conservando el aviso de autoría de Felipe Flores Cuadra.
 
-- Puede hacer un *fork* en GitHub y cambiar su copia para preparar un *pull request*.
-- Esa copia no se puede usar en producción ni publicar como otro programa o paquete.
-- Al enviar una contribución, acepta la sección 10 de la licencia: declara que el trabajo es suyo
-  (o que tiene derecho a aportarlo) y le da a Felipe Flores permiso para usarlo, cambiarlo y
-  distribuirlo, también bajo licencia comercial. La contribución pasa a ser parte de FloRast.
-- Contribuir no da derecho a pago. El historial del repositorio conserva su autoría.
+Al enviar una contribución acepta que se publique con la misma licencia MIT y declara que el trabajo es
+suyo, o que tiene derecho a aportarlo. El historial del repositorio conserva su autoría.
 
 El complemento de QGIS (carpeta `qgis/`) tiene licencia GPL versión 2 o posterior, y las
 contribuciones a esa carpeta se rigen por ella.

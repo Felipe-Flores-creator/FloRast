@@ -3,7 +3,7 @@ name = "florast-bench"
 description = "FloRast: herramientas de medición (asignador instrumentado, prueba de memoria, curva de speedup). No se publica."
 version.workspace = true
 edition.workspace = true
-license-file.workspace = true
+license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 publish = false
@@ -20,6 +20,7 @@ futures.workspace = true
 
 [dev-dependencies]
 florast-lidar.workspace = true
+florast-sr.workspace = true
 las.workspace = true
 
 # Sin `[lints] workspace = true`: el asignador instrumentado necesita `unsafe`

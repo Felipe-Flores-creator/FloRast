@@ -3,7 +3,7 @@ name = "florast-py"
 description = "FloRast: bindings de Python (PyO3, abi3) con el GIL liberado y trabajos no bloqueantes"
 version.workspace = true
 edition.workspace = true
-license-file.workspace = true
+license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 publish = false
@@ -19,6 +19,7 @@ florast-stac.workspace = true
 florast-vector.workspace = true
 florast-warp.workspace = true
 florast-lidar.workspace = true
+florast-sr.workspace = true
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
 
 [lints]

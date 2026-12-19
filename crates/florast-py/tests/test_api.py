@@ -144,6 +144,32 @@ class MosaicAndLidar(unittest.TestCase):
         self.assertEqual(os.listdir(tmp), ["malo.laz"])
 
 
+class SuperResolution(unittest.TestCase):
+    """Parámetros y errores; los valores se prueban en crates/florast-sr."""
+
+    def test_bad_parameters_fail_fast(self):
+        for kw in [
+            {},
+            {"bbox": SMALL},
+            {"datetime": SUMMER},
+            {"bands": {"B04": "a.tif"}, "datetime": SUMMER},
+            {"bands": {"B99": "a.tif"}},
+            {"bands": {"B04": "a.tif", "red": "b.tif"}},
+            {"bands": {"B04": "a.tif"}, "resolution": 5},
+        ]:
+            with self.assertRaises(florast.InvalidInputError, msg=str(kw)):
+                florast.super_resolve("x.tif", **kw)
+
+    def test_missing_band_or_file(self):
+        job = florast.super_resolve("x.tif", bands={"B04": "a.tif"})
+        with self.assertRaises(florast.InvalidInputError) as cm:
+            job.result()
+        self.assertIn("B03", str(cm.exception))
+        four = {b: ("no_existe.tif", i + 1) for i, b in enumerate(["red", "green", "blue", "nir"])}
+        with self.assertRaises(florast.NotFoundError):
+            florast.super_resolve("x.tif", resolution=2.5, bands=four).result()
+
+
 class Cancellation(unittest.TestCase):
     def test_cancel_at_random_times(self):
         """Cancela en instantes al azar (búsqueda, apertura, bloques): la

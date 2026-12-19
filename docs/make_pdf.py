@@ -643,7 +643,7 @@ def on_cover(c, doc):
     c.setFont("Segoe-SB", 11)
     c.drawString(M, H - 92 * mm, "Felipe Flores  ·  fundador y desarrollador")
     c.setFont("Segoe", 9.5)
-    c.drawString(M, H - 104 * mm, "Documento explicativo  ·  versión 0.0.3  ·  18 de diciembre de 2026")
+    c.drawString(M, H - 104 * mm, "Documento explicativo  ·  versión 0.0.4  ·  19 de diciembre de 2026")
     c.restoreState()
 
 
@@ -971,7 +971,7 @@ S.append(compare_table([
     ["Formatos ráster", "138 controladores (GDAL 3.13.3, medido en QGIS 4.4)", "Lee GeoTIFF/COG (Deflate, LZW, ZSTD, JPEG); escribe COG"],
     ["Formatos vectoriales", "Decenas (OGR): GeoPackage, shapefile, GeoJSON…", "GeoJSON (lon/lat o con código EPSG)"],
     ["Lenguaje", "C y C++, con muchas dependencias de C (PROJ, libtiff, curl…)", "Rust, sin dependencias de C obligatorias"],
-    ["Madurez", "Décadas de uso; base de QGIS, ArcGIS, R y el Python geoespacial", "Versión 0.0.3, en desarrollo"],
+    ["Madurez", "Décadas de uso; base de QGIS, ArcGIS, R y el Python geoespacial", "Versión 0.0.4, en desarrollo"],
     ["Composición temporal", "No como operación propia: se arma con NumPy, xarray o pasos manuales",
      "Integrada, por bloques: mediana, media, mín., máx., conteo, percentiles"],
 ]))
@@ -1057,7 +1057,7 @@ S.append(box([P("<b>Se complementan.</b> FloRast escribe el mismo formato (COG) 
                 "en cada paso para asegurar que el resultado es el mismo.", "box")]))
 # ---------------------------------------------------------------- 8. Lo que todavía no hace
 S.append(P("8  ·  Lo que todavía no hace", "h1"))
-S.append(P("FloRast está en su versión 0.0.3 y se especializa en un trabajo. Hoy:", "body"))
+S.append(P("FloRast está en su versión 0.0.4 y se especializa en un trabajo. Hoy:", "body"))
 S += bullets([
     "Lee GeoTIFF y COG; para otros formatos (HDF, NetCDF, JPEG2000, ECW…) o para convertir un archivo suelto, GDAL.",
     "Desde Python ofrece la composición temporal, las estadísticas por polígono (en GeoJSON), el mosaico y LiDAR a ráster; en QGIS, solo las dos primeras.",
@@ -1078,8 +1078,8 @@ S.append(table([
     ["docs/BENCHMARKS.md", "Mediciones de rendimiento"],
 ], (0.35, 0.65)))
 S.append(Spacer(1, 3 * mm))
-S.append(P("Autor: Felipe Flores, fundador y desarrollador. Contacto, soporte y aportes voluntarios: "
-           "felipe.ignacio.geo@gmail.com. Licencia: ver el archivo LICENSE.", "note"))
+S.append(P("Autor: Felipe Flores Cuadra, fundador y desarrollador. Contacto, soporte y aportes voluntarios: "
+           "felipe.ignacio.geo@gmail.com. Licencia MIT, la misma de GDAL.", "note"))
 
 doc.build(S)
 print("ok", OUT)

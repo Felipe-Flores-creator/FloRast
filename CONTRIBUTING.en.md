@@ -5,19 +5,13 @@
 Thank you for wanting to improve FloRast. Pull requests to the official repository are welcome:
 https://github.com/Felipe-Flores-creator/FloRast
 
-## Before you start: what the license says
+## Before you start: the license
 
-FloRast is not open-source software: its license ([LICENSE](LICENSE), version 1.2, in Spanish;
-[English translation for reference](LICENSE.en.md)) forbids modifying it or distributing modified
-versions, **except to propose changes to this repository** (section 1 f). In practice:
+FloRast is open-source software under the MIT license ([LICENSE](LICENSE)). You may fork it, change it and
+use it as you like, keeping the copyright notice of Felipe Flores Cuadra.
 
-- You may fork it on GitHub and change your copy to prepare a pull request.
-- That copy may not be used in production or published as another program or package.
-- By submitting a contribution you accept section 10 of the license: you declare the work is yours
-  (or that you have the right to contribute it) and you give Felipe Flores permission to use,
-  change and distribute it, including under a commercial license. The contribution becomes part of
-  FloRast.
-- Contributing does not give any right to payment. The repository history keeps your authorship.
+By submitting a contribution you agree to publish it under the same MIT license and declare that the
+work is yours, or that you have the right to contribute it. The repository history keeps your authorship.
 
 The QGIS plugin (`qgis/` folder) is licensed under the GPL version 2 or later, and contributions
 to that folder are governed by it.

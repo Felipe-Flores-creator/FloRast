@@ -6,7 +6,7 @@ This guide explains how to use FloRast as a **Python library**: from a script, t
 or a notebook (Jupyter, VS Code), without QGIS. It covers **every command** in the library, with
 its options, and ready-to-copy recipes.
 
-FloRast version: 0.0.3. All examples in this guide were tested with the package installed with
+FloRast version: 0.0.4. All examples in this guide were tested with the package installed with
 `pip` in a clean environment. Mosaic, LiDAR and striped GeoTIFFs need version 0.0.3 or later.
 
 ---
@@ -40,7 +40,7 @@ start of the line) and the third installs FloRast. To check that it is installed
 python -c "import florast; print(florast.__version__)"
 ```
 
-It should print the version number, for example `0.0.3`.
+It should print the version number, for example `0.0.4`.
 
 Other useful commands:
 
@@ -394,6 +394,52 @@ job = florast.lidar_to_raster(files, output, *, resolution, statistic="max", att
   always deleted on success, failure or cancellation.
 - `job.report()` tells how many points there are of each class.
 
+### 4.11 `florast.super_resolve`: Sentinel-2 super-resolution
+
+Refines the resolution with pre-trained neural networks, shipped with the package. Needs version 0.0.4 or later.
+
+```python
+job = florast.super_resolve(output, *, resolution=10.0, bbox=None, datetime=None, bands=None,
+                            max_cloud=None, scale=None, offset=None, catalog=None, collection=None,
+                            tile_size=512, deflate_level=6, engine=None, on_progress=None)
+```
+
+| `resolution` | Input | Output |
+|---|---|---|
+| `10` (default) | the ten 10 m and 20 m bands | B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12 at 10 m. The four 10 m bands are unchanged |
+| `2.5` | B04, B03, B02 and B08 | the same four, in that order, at 2.5 m |
+
+Input is given in one of two ways:
+
+- With `bbox` and `datetime`: uses the least cloudy scene that covers the whole region. `job.report()` tells
+  which one (`scene`, `datetime`, `cloud_cover`). `max_cloud` limits cloudiness.
+- With `bands`: your own files or URLs, from the same scene. `bbox` crops them.
+
+```python
+florast.super_resolve("plot_2m5.tif", resolution=2.5, bands={
+    "B04": "T19HCB_B04_10m.tif", "B03": "T19HCB_B03_10m.tif",
+    "B02": "T19HCB_B02_10m.tif", "B08": ("all.tif", 4),        # (file, band number)
+}).result()
+```
+
+**How much it improves**, against cubic interpolation and with known truth (see `docs/STABILITY.md`):
+
+- **10 m: 44 to 49 % less error** on average (red edge and near infrared, 54 to 63 %; SWIR, 17 to 32 %).
+- **2.5 m: 0 to 4 % less error.** The image looks sharper but carries little new information.
+
+Keep in mind:
+
+- The added detail is **an estimate by the network, not a measurement**. It helps to see edges better and
+  to work with every band at 10 m; not to measure objects Sentinel-2 cannot see.
+- The average of the fine pixels inside each original pixel is the original value: zonal statistics do
+  not change.
+- It is only valid for original Sentinel-2 bands in their UTM projection, not for an NDVI or a drone.
+- The scale is read from the file. If it is not declared, 0.0001 is assumed and `job.warnings()` says so;
+  `scale` and `offset` set it by hand.
+- It does not remove clouds.
+- **Memory:** the network works by blocks within the `Engine` limit. 128 MiB are enough for 2.5 m and 256 MiB
+  for 10 m, whatever the size of the image.
+
 ---
 
 ## 5. Recipes
@@ -610,15 +656,15 @@ half-written file is left behind.
 ## 7. What it does not do yet
 
 - 64-bit Windows only.
-- From Python there are four operations: temporal composite, per-polygon statistics, mosaic and LiDAR
-  to raster.
+- From Python there are five operations: temporal composite, per-polygon statistics, mosaic, LiDAR to
+  raster and super-resolution.
   There is no slope, reclassification or raster algebra yet.
 - Polygons in GeoJSON only (a shapefile or GeoPackage can be converted in QGIS).
 - No per-polygon median or percentiles.
 - It does not read GeoTIFFs with bands stored separately (planar), or compressed in strips larger than
   32 MiB each, or other formats (JPEG2000, NetCDF, HDF…). Use GDAL for those.
 - Image search has only been tested with Sentinel-2 from Earth Search.
-- Isolated mode (`florast.isolated`) does not include mosaic or LiDAR yet.
+- Isolated mode (`florast.isolated`) does not include mosaic, LiDAR or super-resolution yet.
 - LiDAR: no point classification, no gap filling, no LAS/LAZ writing. Mosaic does not apply internal
   GeoTIFF masks (it warns if there is one).
 
@@ -626,10 +672,9 @@ half-written file is left behind.
 
 ## 8. License and contact
 
-FloRast is created and maintained by **Felipe Flores**, founder and developer. It is free to use
-for personal, educational and research purposes, in non-profit organisations, public institutions
-and for internal use within companies. Including it in a product or service sold to third parties
-requires a commercial license. The binding text is the Spanish `LICENSE` file shipped with the
-package; an English translation for reference is in `LICENSE.en.md`.
+FloRast is created and maintained by **Felipe Flores Cuadra**, founder and developer. It is released
+under the **MIT** license, the same as GDAL: you may use, modify, distribute and sell it, including in
+commercial products. The condition is to keep the copyright notice of Felipe Flores Cuadra and the
+license text (`LICENSE` file) in every copy of FloRast or product that includes it.
 
-Contact, commercial licenses and voluntary contributions: felipe.ignacio.geo@gmail.com
+Contact and voluntary contributions: felipe.ignacio.geo@gmail.com

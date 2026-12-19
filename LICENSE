@@ -1,179 +1,21 @@
-LICENCIA FloRast de uso libre no comercial y licencia comercial, versión 1.2
+MIT License
 
-Copyright (c) 2026 Felipe Flores. Todos los derechos reservados, salvo
-los que se conceden abajo.
+Copyright (c) 2026 Felipe Flores Cuadra
 
-Felipe Flores Cuadra es el fundador y desarrollador de FloRast, y el único
-responsable de su soporte y mantenimiento.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-"FloRast" o "el Software" significa el código fuente, los binarios, los
-paquetes de Python y la documentación de este
-repositorio, salvo los componentes de terceros de la sección 8 y el
-complemento de QGIS (carpeta qgis/), que se rige por la licencia GPL
-versión 2 o posterior (archivo qgis/LICENSE).
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-
-1. USO GRATUITO
-
-   Cualquier persona, empresa o institución puede, sin costo ni pago:
-
-   a) Instalar, ejecutar y usar FloRast para fines personales,
-      educativos o de investigación académica, y en organizaciones sin
-      fines de lucro e instituciones públicas.
-
-   b) Usar FloRast dentro de su propia empresa u organización (uso
-      interno), incluso para producir análisis, mapas o informes que se
-      entreguen o vendan a terceros, siempre que FloRast no se incluya
-      ni se ofrezca como parte de un producto o servicio para terceros
-      (ver sección 2).
-
-   c) Desarrollar y probar programas que usan FloRast, antes de
-      distribuirlos u ofrecerlos a terceros.
-
-   d) Incluir o usar FloRast en software de código abierto que se
-      distribuya públicamente y sin restricciones bajo una licencia
-      aprobada por la Open Source Initiative (OSI), por ejemplo QGIS y
-      sus complementos.
-
-   e) Redistribuir copias exactas y sin modificar de FloRast, gratis y
-      junto con este archivo LICENSE, en los casos permitidos por esta
-      sección.
-
-   f) Hacer una copia (fork) del repositorio oficial de FloRast,
-      https://github.com/Felipe-Flores-creator/FloRast, y modificarla
-      con el único fin de proponer cambios a ese repositorio (pull
-      requests, parches o sugerencias), según la sección 10. Esa copia
-      modificada puede publicarse solo como fork en GitHub mientras
-      sirva a ese fin, y no puede usarse en producción ni distribuirse
-      como programa, librería o paquete aparte.
-
-
-2. USO COMERCIAL QUE REQUIERE LICENCIA PAGADA
-
-   Se necesita una licencia comercial pagada, acordada por escrito con
-   Felipe Flores, para:
-
-   a) Incluir, importar, enlazar o empaquetar FloRast en un programa,
-      librería, producto, dispositivo o servicio que se venda, arriende,
-      licencie u ofrezca a terceros con fines de lucro, aunque no sea
-      de código abierto o se distribuya junto con un proyecto de código
-      abierto.
-
-   b) Ofrecer a terceros, con fines de lucro, un servicio en línea,
-      plataforma, API o software como servicio (SaaS) que use FloRast
-      para funcionar.
-
-   El precio, el plazo y las condiciones de cada licencia comercial se
-   acuerdan por escrito. Para solicitarla, escribir al contacto al final
-   de este archivo.
-
-
-3. PROHIBIDO
-
-   Sin autorización previa y por escrito de Felipe Flores, nadie puede:
-
-   a) Modificar, adaptar, traducir ni crear obras derivadas de FloRast,
-      total o parcialmente, ni distribuir versiones modificadas, salvo
-      lo permitido en la sección 1 f) para proponer contribuciones.
-
-   b) Vender, arrendar, sublicenciar o cobrar por FloRast, ni
-      reempaquetarlo (solo o como parte principal de otro producto,
-      también con otro nombre) para venderlo a otra empresa,
-      institución o persona.
-
-   c) Quitar o cambiar los avisos de autoría, esta licencia o el
-      reconocimiento exigido en la sección 4.
-
-   Cobrar por servicios o análisis hechos con FloRast está permitido
-   según la sección 1. Cobrar por un programa o servicio propio que usa
-   FloRast está permitido con una licencia comercial según la sección 2.
-
-
-4. RECONOCIMIENTO EN USO COMERCIAL
-
-   Quien use FloRast en un producto, servicio o actividad comercial debe
-   incluir, en un lugar visible (ventana "Acerca de", créditos,
-   documentación o sitio web del producto o servicio), este
-   reconocimiento u otro equivalente:
-
-       "Este producto utiliza FloRast, desarrollado por Felipe Flores Cuadra
-        (fundador y desarrollador)."
-
-   En el uso no comercial el reconocimiento se agradece, pero no es
-   obligatorio.
-
-
-5. APORTES VOLUNTARIOS
-
-   Salvo en los casos de la sección 2, usar FloRast no exige ningún
-   pago. Su mantenimiento, la corrección de errores y el soporte
-   demandan trabajo todas las semanas. Quien quiera apoyarlo con un
-   aporte monetario voluntario puede escribir a:
-
-       felipe.ignacio.geo@gmail.com
-
-   Los aportes son voluntarios y no cambian los derechos ni las
-   obligaciones de esta licencia.
-
-
-6. SIN GARANTÍA
-
-   Salvo lo que diga por escrito una licencia comercial, FloRast se
-   entrega "tal cual", sin garantía de ningún tipo, expresa ni
-   implícita, incluidas las de comerciabilidad, idoneidad para un fin
-   determinado y no infracción. En ningún caso el autor responde por
-   reclamos, daños u otras responsabilidades que surjan del uso de
-   FloRast o de la imposibilidad de usarlo.
-
-
-7. TÉRMINO
-
-   Los derechos de esta licencia terminan automáticamente para quien la
-   incumpla. Pueden restablecerse con autorización escrita de Felipe
-   Flores.
-
-
-8. COMPONENTES DE TERCEROS
-
-   FloRast usa librerías de código abierto de otros autores (por
-   ejemplo, la copia de async-tiff en vendor/async-tiff y las
-   dependencias de Rust y Python). Cada una mantiene su propia licencia,
-   que esta licencia no reemplaza ni restringe.
-
-
-9. VERSIONES ANTERIORES
-
-   Esta versión 1.2 rige para toda versión de FloRast publicada junto
-   con ella. Las copias obtenidas antes bajo las versiones 1.0 o 1.1 de
-   esta licencia, o bajo la licencia MIT o Apache-2.0, conservan esa
-   licencia.
-
-
-10. CONTRIBUCIONES AL REPOSITORIO OFICIAL
-
-   Cualquier persona puede proponer cambios al repositorio oficial
-   (sección 1 f). Quien envía una contribución (código, documentación,
-   pruebas u otro material):
-
-   a) Declara que es su autor o que tiene derecho a aportarla, y que no
-      incluye código de terceros con una licencia incompatible con esta.
-
-   b) Otorga a Felipe Flores una licencia mundial, perpetua, gratuita,
-      no exclusiva e irrevocable para usar, copiar, modificar,
-      distribuir y sublicenciar la contribución, incluso bajo esta
-      licencia, bajo una licencia comercial o bajo otra licencia.
-
-   c) Acepta que, si se incorpora, la contribución pasa a formar parte
-      de FloRast y se rige por esta licencia.
-
-   Felipe Flores decide libremente si acepta, modifica o rechaza cada
-   contribución. Contribuir no da derecho a pago ni a la propiedad de
-   FloRast. El historial del repositorio conserva la autoría de cada
-   contribución aceptada.
-
-   Las contribuciones al complemento de QGIS (carpeta qgis/) se rigen
-   por la licencia GPL versión 2 o posterior de esa carpeta.
-
-
-Contacto (licencias comerciales, permisos, soporte y aportes):
-Felipe Flores, felipe.ignacio.geo@gmail.com
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

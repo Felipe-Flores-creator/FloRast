@@ -366,12 +366,13 @@ dependencies = [
 
 [[package]]
 name = "florast-bench"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "florast-core",
  "florast-io",
  "florast-lidar",
  "florast-ops",
+ "florast-sr",
  "florast-stac",
  "florast-warp",
  "futures",
@@ -382,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "florast-core"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "futures",
  "ndarray",
@@ -396,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "florast-io"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-tiff",
  "async-trait",
@@ -419,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "florast-lidar"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -431,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "florast-ops"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -441,11 +442,12 @@ dependencies = [
 
 [[package]]
 name = "florast-py"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "florast-core",
  "florast-io",
  "florast-lidar",
+ "florast-sr",
  "florast-stac",
  "florast-vector",
  "florast-warp",
@@ -453,8 +455,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "florast-sr"
+version = "0.0.4"
+dependencies = [
+ "florast-core",
+ "florast-io",
+ "florast-stac",
+ "florast-warp",
+ "futures",
+ "ndarray",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "florast-stac"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "bytes",
  "florast-core",
@@ -471,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "florast-vector"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -485,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "florast-warp"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -498,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "florast-worker"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "florast-core",
  "florast-io",

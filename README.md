@@ -13,7 +13,7 @@ dentro de un límite de memoria fijo y con cancelación en milisegundos.
 > **¿En qué se diferencia de GDAL? ¿Cuándo conviene uno u otro?** Ver
 > [docs/FLORAST_Y_GDAL.md](docs/FLORAST_Y_GDAL.md).
 
-Estado: **0.0.3, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
+Estado: **0.0.4, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
 `pip install florast` (Windows de 64 bits).
 
 ## Uso desde Python
@@ -69,6 +69,23 @@ job = florast.lidar_to_raster(["nube.laz"], "dtm.tif", resolution=1.0,
 
 La memoria no depende del número de archivos ni de puntos: cada bloque lee solo lo que lo toca.
 Verificado contra `gdalwarp` y PDAL (ver `docs/STABILITY.md`).
+
+### Superresolución de Sentinel-2 (aprendizaje automático)
+
+```python
+region = dict(bbox=(-71.10, -34.45, -70.99, -34.36), datetime="2026-01-01T00:00:00Z/2026-02-28T23:59:59Z")
+motor = florast.Engine(memory_mib=256)         # la red también respeta este límite
+
+# Las diez bandas a 10 m: las de 20 m (borde rojo, SWIR) se afinan guiadas por las de 10 m.
+florast.super_resolve("campo_10m.tif", resolution=10, engine=motor, **region).result()
+
+# Rojo, verde, azul e infrarrojo cercano, de 10 m a 2,5 m.
+florast.super_resolve("campo_2m5.tif", resolution=2.5, engine=motor, **region).result()
+```
+
+No necesita tarjeta gráfica ni instalar PyTorch. Medido frente a la interpolación cúbica: a 10 m, entre
+**44 y 49 % menos error**; a 2,5 m, bordes más nítidos pero solo **0 a 4 % menos error**. El detalle añadido es
+una estimación, no una medición: el promedio de cada píxel original se conserva.
 
 ### Elegir memoria y velocidad
 
@@ -128,26 +145,23 @@ Los pasos y las condiciones están en [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Autor y soporte
 
-FloRast es creado y mantenido por **Felipe Flores**, fundador y desarrollador, de quien depende
+FloRast es creado y mantenido por **Felipe Flores Cuadra**, fundador y desarrollador, de quien depende
 todo su soporte y mantenimiento. Contacto: felipe.ignacio.geo@gmail.com
 
 ## Licencia
 
-[Licencia FloRast de uso libre no comercial y licencia comercial 1.2](LICENSE). En resumen (el
-texto que vale es el de `LICENSE`; [LICENSE.en.md](LICENSE.en.md) es solo una traducción de
-referencia al inglés):
+FloRast tiene licencia **[MIT](LICENSE)**, la misma de GDAL. Se puede usar, modificar, distribuir y
+vender, también dentro de productos comerciales y cerrados.
 
-- **Gratis** para uso personal, educativo, de investigación, en organizaciones sin fines de lucro,
-  instituciones públicas, uso interno de empresas (incluso para producir análisis o informes que
-  se venden) y en software de código abierto con licencia aprobada por la OSI.
-- **Requiere licencia comercial pagada** incluir FloRast en un programa, producto o servicio
-  (incluido SaaS o API) que se ofrece a terceros con fines de lucro.
-- **No se puede** modificar, crear obras derivadas, venderlo ni reempaquetarlo, salvo para
-  proponer cambios al repositorio oficial (ver [CONTRIBUTING.md](CONTRIBUTING.md)).
-- **En uso comercial** hay que incluir el reconocimiento: *"Este producto utiliza FloRast,
-  desarrollado por Felipe Flores Cuadra (fundador y desarrollador)."*
-- **Licencias comerciales y aportes voluntarios**: escribir a felipe.ignacio.geo@gmail.com.
+**La condición es el reconocimiento:** toda copia de FloRast, o producto que lo incluya, debe conservar
+el aviso *«Copyright (c) 2026 Felipe Flores Cuadra»* y el texto de la licencia. Para mencionarlo en
+documentos, créditos o publicaciones:
+
+> Este producto utiliza FloRast, desarrollado por Felipe Flores Cuadra.
+
+Se entrega sin garantía. Los componentes de terceros mantienen sus licencias ([THIRD_PARTY.md](THIRD_PARTY.md)).
+
+Las versiones 0.0.1 a 0.0.3 se publicaron con la licencia anterior; MIT rige desde la 0.0.4.
 
 El **complemento de QGIS** (carpeta `qgis/`) es aparte y se publica con licencia **GPL versión 2 o
-posterior** ([qgis/LICENSE](qgis/LICENSE)), como exige el repositorio oficial de complementos de
-QGIS. Las librerías de terceros que usa FloRast mantienen sus propias licencias.
+posterior** ([qgis/LICENSE](qgis/LICENSE)), como exige el repositorio oficial de complementos de QGIS.

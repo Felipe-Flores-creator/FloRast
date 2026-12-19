@@ -14,6 +14,7 @@
 //! - Errores tipados: cada variante de `FloRastError` es una excepción de
 //!   Python (todas heredan de `florast.FloRastError`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -24,6 +25,7 @@ use florast_core::{
 };
 use florast_io::{CogOptions, Compression};
 use florast_lidar::{Attribute, LidarReport, LidarRequest, PointStat, Returns};
+use florast_sr::{Origin, Target};
 use florast_stac::composite::{Composite, CompositeReport, SpectralIndex, Statistic};
 use florast_vector::zonal::{Zonal, ZonalReport};
 use florast_warp::{MosaicReport, MosaicRequest, Resampling, Rule};
@@ -270,6 +272,7 @@ enum JobReport {
     Zonal(Arc<Mutex<ZonalReport>>),
     Mosaic(Arc<Mutex<MosaicReport>>),
     Lidar(Arc<Mutex<LidarReport>>),
+    SuperRes(Arc<Mutex<florast_sr::Report>>),
 }
 
 fn poisoned<T>(_: T) -> PyErr {
@@ -283,6 +286,7 @@ impl JobReport {
             Self::Zonal(r) => r.lock().map_err(poisoned)?.warnings.clone(),
             Self::Mosaic(r) => r.lock().map_err(poisoned)?.warnings.clone(),
             Self::Lidar(r) => r.lock().map_err(poisoned)?.warnings.clone(),
+            Self::SuperRes(r) => r.lock().map_err(poisoned)?.warnings.clone(),
         })
     }
 
@@ -345,6 +349,21 @@ impl JobReport {
                 d.set_item("width", r.size.0)?;
                 d.set_item("height", r.size.1)?;
                 d.set_item("temp_bytes", r.temp_bytes)?;
+                d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
+            }
+            Self::SuperRes(r) => {
+                let r = r.lock().map_err(poisoned)?;
+                d.set_item("scene", &r.scene)?;
+                d.set_item("datetime", &r.datetime)?;
+                d.set_item("cloud_cover", r.cloud_cover)?;
+                d.set_item("bands", PyList::new(py, &r.bands)?)?;
+                d.set_item("epsg", r.epsg)?;
+                d.set_item("width", r.size.0)?;
+                d.set_item("height", r.size.1)?;
+                d.set_item("pixel_size", r.pixel)?;
+                let (bytes, reqs) = r.io_totals();
+                d.set_item("bytes_read", bytes)?;
+                d.set_item("requests", reqs)?;
                 d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
             }
         }
@@ -848,6 +867,119 @@ fn lidar_to_raster(
     })
 }
 
+/// Archivo de una banda: ruta o URL, o `(ruta, número de banda desde 1)`.
+#[derive(FromPyObject)]
+enum BandFile {
+    Path(PathBuf),
+    Numbered(PathBuf, usize),
+}
+
+/// Superresolución de Sentinel-2 con aprendizaje automático, por bloques y
+/// dentro del límite de memoria del motor. Vuelve de inmediato con un `Job`.
+///
+/// `resolution=2.5`: B04, B03, B02 y B08 de 10 m a 2,5 m.
+/// `resolution=10`: las seis bandas de 20 m a 10 m, junto a las cuatro de
+/// 10 m sin cambios (orden: B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12).
+///
+/// Entrada, una de dos: `bbox` (oeste, sur, este, norte, en grados) y
+/// `datetime`, y se usa la escena menos nubosa que cubre la región; o `bands`,
+/// un dict de banda (`"B04"` o `"red"`…) a ruta, URL o `(ruta, número)`, con
+/// `bbox` opcional para recortar.
+///
+/// El promedio de los píxeles finos dentro de cada píxel original es el valor
+/// original. El detalle añadido es una estimación de la red, no una medición.
+#[pyfunction]
+#[pyo3(signature = (
+    output, *, resolution=10.0, bbox=None, datetime=None, bands=None, max_cloud=None, scale=None,
+    offset=None, catalog=None, collection=None, tile_size=512, deflate_level=6, engine=None,
+    on_progress=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn super_resolve(
+    py: Python<'_>,
+    output: PathBuf,
+    resolution: f64,
+    bbox: Option<[f64; 4]>,
+    datetime: Option<&str>,
+    bands: Option<HashMap<String, BandFile>>,
+    max_cloud: Option<f64>,
+    scale: Option<f64>,
+    offset: Option<f64>,
+    catalog: Option<String>,
+    collection: Option<String>,
+    tile_size: usize,
+    deflate_level: u32,
+    engine: Option<&Bound<'_, Engine>>,
+    on_progress: Option<Py<PyAny>>,
+) -> PyResult<Job> {
+    guard(|| {
+        let origin = match (bands, datetime, bbox) {
+            (Some(_), Some(_), _) => {
+                return Err(InvalidInputError::new_err(
+                    "dé bands o datetime, no ambos (datetime es para buscar la escena)",
+                ));
+            }
+            (Some(b), None, _) => {
+                let mut files = florast_sr::Files::new();
+                for (name, f) in b {
+                    let (path, n) = match f {
+                        BandFile::Path(p) => (p, 1),
+                        BandFile::Numbered(p, n) => (p, n),
+                    };
+                    let key = florast_sr::band_name(&name).map_err(to_py)?;
+                    let file = (path.to_string_lossy().into_owned(), n);
+                    if files.insert(key, file).is_some() {
+                        return Err(InvalidInputError::new_err(format!(
+                            "la banda {key} está dos veces en bands"
+                        )));
+                    }
+                }
+                Origin::Files(files)
+            }
+            (None, Some(d), Some(_)) => {
+                let mut o = Origin::earth_search(d);
+                if let Origin::Catalog {
+                    url,
+                    collection: c,
+                    max_cloud: m,
+                    ..
+                } = &mut o
+                {
+                    if let Some(v) = catalog {
+                        *url = v;
+                    }
+                    if let Some(v) = collection {
+                        *c = v;
+                    }
+                    *m = max_cloud;
+                }
+                o
+            }
+            _ => {
+                return Err(InvalidInputError::new_err(
+                    "falta la entrada: dé bbox y datetime para buscar una escena, o bands={'B04': \
+                     'ruta.tif', …}",
+                ));
+            }
+        };
+        let target = Target::parse(resolution).map_err(to_py)?;
+        let mut req = florast_sr::Request::new(origin, output, target);
+        req.bbox = bbox;
+        req.scale = scale;
+        req.offset = offset;
+        req.cog = cog_options(tile_size, deflate_level);
+        let report = Arc::new(Mutex::new(florast_sr::Report::default()));
+        let rep = Arc::clone(&report);
+        launch(
+            py,
+            engine,
+            on_progress,
+            Box::new(move |p| florast_sr::prepare(&req, p, &rep)),
+            JobReport::SuperRes(report),
+        )
+    })
+}
+
 /// Versión de FloRast.
 #[pyfunction]
 fn version() -> &'static str {
@@ -863,6 +995,7 @@ fn _florast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(zonal_stats, m)?)?;
     m.add_function(wrap_pyfunction!(mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(lidar_to_raster, m)?)?;
+    m.add_function(wrap_pyfunction!(super_resolve, m)?)?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add("FloRastError", py.get_type::<PyFloRastError>())?;
     m.add("CancelledError", py.get_type::<CancelledError>())?;

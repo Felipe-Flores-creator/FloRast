@@ -10,7 +10,7 @@ las reproyecta a una grilla común (aunque crucen zonas UTM), calcula un índice
 máscara de nubes y lo resume en el tiempo (mediana, media, percentiles…). Todo por bloques,
 dentro de un límite de memoria fijo y con cancelación en milisegundos. No necesita GDAL.
 
-Estado: **0.0.3, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
+Estado: **0.0.4, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
 
 ## Instalación
 
@@ -69,6 +69,23 @@ florast.lidar_to_raster(["nube.laz"], "dsm.tif", resolution=1.0).result()
 florast.lidar_to_raster(["nube.laz"], "dtm.tif", resolution=1.0, statistic="mean", classes=[2]).result()
 ```
 
+## Superresolución de Sentinel-2 (aprendizaje automático)
+
+```python
+region = dict(bbox=(-71.10, -34.45, -70.99, -34.36), datetime="2026-01-01T00:00:00Z/2026-02-28T23:59:59Z")
+motor = florast.Engine(memory_mib=256)         # la red también respeta este límite
+
+# Las diez bandas a 10 m: las de 20 m (borde rojo, SWIR) se afinan guiadas por las de 10 m.
+florast.super_resolve("campo_10m.tif", resolution=10, engine=motor, **region).result()
+
+# Rojo, verde, azul e infrarrojo cercano, de 10 m a 2,5 m.
+florast.super_resolve("campo_2m5.tif", resolution=2.5, engine=motor, **region).result()
+```
+
+No necesita tarjeta gráfica ni instalar PyTorch. Medido frente a la interpolación cúbica: a 10 m, entre
+**44 y 49 % menos error**; a 2,5 m, bordes más nítidos pero solo **0 a 4 % menos error**. El detalle añadido es
+una estimación, no una medición: el promedio de cada píxel original se conserva.
+
 ## Memoria y velocidad
 
 ```python
@@ -93,25 +110,23 @@ Felipe Flores, y el historial conserva la autoría de cada aporte.
 
 ## Autor y soporte
 
-FloRast es creado y mantenido por **Felipe Flores**, fundador y desarrollador. Contacto,
-licencias comerciales y aportes voluntarios: felipe.ignacio.geo@gmail.com
+FloRast es creado y mantenido por **Felipe Flores Cuadra**, fundador y desarrollador. Contacto
+y aportes voluntarios: felipe.ignacio.geo@gmail.com
 
 ## Licencia
 
-Licencia FloRast de uso libre no comercial y licencia comercial, versión 1.2. El texto completo
-está en el archivo `LICENSE` incluido en el paquete y es el único que vale. En resumen:
+FloRast tiene licencia **[MIT](https://github.com/Felipe-Flores-creator/FloRast/blob/main/LICENSE)**, la misma de GDAL. Se puede usar, modificar, distribuir y
+vender, también dentro de productos comerciales y cerrados.
 
-- **Gratis** para uso personal, educativo, de investigación, en organizaciones sin fines de lucro,
-  instituciones públicas, uso interno de empresas (incluso para producir análisis o informes que
-  se venden) y en software de código abierto con licencia aprobada por la OSI.
-- **Requiere licencia comercial pagada** incluirlo en un programa, producto o servicio (incluido
-  SaaS o API) que se ofrece a terceros con fines de lucro.
-- **No se puede** modificar, crear obras derivadas, venderlo ni reempaquetarlo, salvo para
-  proponer cambios al repositorio oficial.
-- **En uso comercial** hay que incluir el reconocimiento: *"Este producto utiliza FloRast,
-  desarrollado por Felipe Flores Cuadra (fundador y desarrollador)."*
+**La condición es el reconocimiento:** toda copia de FloRast, o producto que lo incluya, debe conservar
+el aviso *«Copyright (c) 2026 Felipe Flores Cuadra»* y el texto de la licencia. Para mencionarlo en
+documentos, créditos o publicaciones:
 
-Las librerías de terceros que usa FloRast mantienen sus propias licencias.
+> Este producto utiliza FloRast, desarrollado por Felipe Flores Cuadra.
+
+Se entrega sin garantía. Los componentes de terceros mantienen sus licencias ([THIRD_PARTY.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/THIRD_PARTY.md)).
+
+Las versiones 0.0.1 a 0.0.3 se publicaron con la licencia anterior; MIT rige desde la 0.0.4.
 
 ---
 
@@ -127,7 +142,7 @@ FloRast searches a STAC catalog for Sentinel-2 scenes, reads them piece by piece
 cloud mask and summarises it over time (median, mean, percentiles…). Everything runs block by
 block, within a fixed memory limit and with millisecond cancellation. No GDAL required.
 
-Status: **0.0.3, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
+Status: **0.0.4, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
 
 ```
 pip install florast
@@ -184,6 +199,23 @@ florast.lidar_to_raster(["cloud.laz"], "dsm.tif", resolution=1.0).result()
 florast.lidar_to_raster(["cloud.laz"], "dtm.tif", resolution=1.0, statistic="mean", classes=[2]).result()
 ```
 
+### Sentinel-2 super-resolution (machine learning)
+
+```python
+region = dict(bbox=(-71.10, -34.45, -70.99, -34.36), datetime="2026-01-01T00:00:00Z/2026-02-28T23:59:59Z")
+engine = florast.Engine(memory_mib=256)        # the network respects this limit too
+
+# All ten bands at 10 m: the 20 m ones (red edge, SWIR) are refined using the 10 m ones as a guide.
+florast.super_resolve("field_10m.tif", resolution=10, engine=engine, **region).result()
+
+# Red, green, blue and near infrared, from 10 m to 2.5 m.
+florast.super_resolve("field_2m5.tif", resolution=2.5, engine=engine, **region).result()
+```
+
+No graphics card or PyTorch needed. Measured against cubic interpolation: at 10 m, **44 to 49 % less
+error**; at 2.5 m, sharper edges but only **0 to 4 % less error**. The added detail is an estimate, not a
+measurement: the average of each original pixel is preserved.
+
 ### Memory and speed
 
 ```python
@@ -210,23 +242,20 @@ every proposal, and the history keeps the authorship of each contribution.
 
 ### Author and support
 
-FloRast is created and maintained by **Felipe Flores**, founder and developer. Contact, commercial
-licenses and voluntary contributions: felipe.ignacio.geo@gmail.com
+FloRast is created and maintained by **Felipe Flores Cuadra**, founder and developer. Contact and
+voluntary contributions: felipe.ignacio.geo@gmail.com
 
 ### License
 
-FloRast free non-commercial use and commercial license, version 1.2. The full text is in the
-`LICENSE` file shipped with the package (in Spanish) and is the only binding version; an English
-translation for reference only is in `LICENSE.en.md`. In short:
+FloRast is released under the **[MIT](https://github.com/Felipe-Flores-creator/FloRast/blob/main/LICENSE)** license, the same as GDAL. You may use, modify,
+distribute and sell it, including inside commercial and closed-source products.
 
-- **Free** for personal, educational and research use, for non-profit organisations, public
-  institutions, internal use within companies (even to produce analyses or reports that are sold)
-  and in open-source software under an OSI-approved license.
-- **A paid commercial license is required** to include it in a program, product or service
-  (including SaaS or an API) offered to third parties for profit.
-- **You may not** modify it, create derivative works, sell it or repackage it, except to propose
-  changes to the official repository.
-- **In commercial use** you must include the attribution: *"This product uses FloRast, developed by
-  Felipe Flores Cuadra (founder and developer)."*
+**The condition is attribution:** every copy of FloRast, or product that includes it, must keep the
+notice *"Copyright (c) 2026 Felipe Flores Cuadra"* and the license text. To mention it in documents,
+credits or publications:
 
-The third-party libraries used by FloRast keep their own licenses.
+> This product uses FloRast, developed by Felipe Flores Cuadra.
+
+It comes without warranty. Third-party components keep their own licenses ([THIRD_PARTY.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/THIRD_PARTY.md)).
+
+Versions 0.0.1 to 0.0.3 were published under the previous license; MIT applies from 0.0.4 on.
