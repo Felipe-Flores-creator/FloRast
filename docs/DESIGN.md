@@ -699,7 +699,7 @@ Crate `florast-sr`, `florast.super_resolve` en Python.
 **Modelo.** SEN2SRLite (ESA OpenSR), pesos CC0-1.0, compatibles con MIT. Se descartó DSen2: su código es
 GPL-3.0. En los pesos publicados todos los bloques de atención reciben la misma entrada y la salida usa solo el
 primero y el último (lo dice el propio código de SEN2SR): se guardan esos dos, con las convoluciones de
-entrenamiento fusionadas (`tools/sr-weights/convert.py`). Quedan 53 560 y 42 270 parámetros, 0,4 MB en total.
+entrenamiento fusionadas (`tools/sr-weights/convert.py`). Quedan 53 560 y 42 270 parámetros.
 
 **Inferencia.** Rust puro, sin ONNX Runtime ni PyTorch (traen C++ y no respetan el presupuesto). Cada fila de
 una convolución es un producto de matrices con `matrixmultiply`, que ya venía con `ndarray`.
@@ -723,7 +723,17 @@ calculado: las redes se entrenaron con reflectancias. Las reflectancias negativa
 para que una diferencia normalizada quede entre −1 y 1. Las fórmulas son las de `SpectralIndex`, compartidas con
 `composite`, que por eso acepta también los seis índices nuevos.
 
-**Pendiente:** bandas de 20 m (y NBR, NDMI…) a 2,5 m (SEN2SR publica esa tercera red), modo aislado y enmascarar nubes.
+**5 m y redes propias (2026-12-20).** La tercera red de SEN2SR (bandas de 20 m a 2,5 m) se probó en un prototipo
+y se descartó: su NBR tenía más error que la red de 10 m ampliada. Se reentrenó en cambio (`tools/sr-weights/
+train.py`, PyTorch en CPU, solo para entrenar) con 32 escenas reales de Sentinel-2 de cuatro continentes y 4 de
+control, empeoradas por promedio (protocolo de Wald). La pérdida suma el error de las bandas y el de los índices,
+sin agua ni sombras, y la coherencia con el dato va dentro del entrenamiento. Tres redes de la misma arquitectura:
+`rgbn_x2` (10 → 5 m, desde la de 2,5 m promediando sus subpíxeles), `rswir_x2` (20 → 10 m, reemplaza a la de
+SEN2SR) y `rswir_x4` (20 → 5 m en un paso; ganó a la cadena 20 → 10 → 5 m). A 5 m, `AllBands5m` junta las dos
+redes de 5 m con `sequential_plan`, una después de la otra, para no sumar su memoria. El resultado de Rust coincide
+con el del prototipo (diferencia de 4·10⁻⁷).
+
+**Pendiente:** 2,5 m para las bandas de 20 m (SEN2SR publica esa tercera red), modo aislado y enmascarar nubes.
 
 ## 11. Próximos pasos
 

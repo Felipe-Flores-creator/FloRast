@@ -36,14 +36,13 @@ Nubes de puntos LAS/LAZ a modelo de superficie o de terreno::
     job = florast.lidar_to_raster(["nube.laz"], "dtm.tif", resolution=1.0,
                                   statistic="mean", classes=[2])
 
-Superresolución de Sentinel-2 con aprendizaje automático (10 m a 2,5 m, o
-las bandas de 20 m a 10 m)::
+Superresolución de Sentinel-2 con aprendizaje automático (a 10, 5 o 2,5 m)::
 
     job = florast.super_resolve("campo_2m5.tif", bbox=(-71.17, -34.34, -71.15, -34.32),
                                 datetime="2026-01-01T00:00:00Z/2026-02-28T23:59:59Z")
 
-Con ``index``, la salida es el índice en alta resolución: ``index="ndvi"``
-(2,5 m) o ``index=["nbr", "ndmi"]`` (10 m)
+Elija ``resolution=10``, ``5`` o ``2.5``. Con ``index``, la salida es el índice
+en alta resolución (5 m por defecto): ``index="ndvi"`` o ``index=["nbr", "ndmi"]``
 
 Autor: Felipe Flores Cuadra (fundador y desarrollador). Licencia MIT, la
 misma de GDAL: uso libre, también comercial, conservando el aviso de autoría

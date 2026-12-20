@@ -71,8 +71,11 @@ fn heap_stays_within_budget() {
         (Target::M10, 1024, 256, 4, vec![]),
         (Target::M10, 4096, 256, 4, vec![]),
         (Target::M10, 4096, 512, 8, vec![]),
-        (Target::M2_5, 2048, 128, 4, ndvi),
-        (Target::M10, 2048, 256, 4, all),
+        (Target::M2_5, 2048, 128, 4, ndvi.clone()),
+        (Target::M5, 2048, 128, 4, ndvi),
+        (Target::M5, 2048, 256, 4, vec![]),
+        (Target::M10, 2048, 256, 4, all.clone()),
+        (Target::M5, 2048, 256, 4, all),
     ] {
         let mut files = Files::new();
         for (i, name) in names.iter().enumerate() {
@@ -88,8 +91,10 @@ fn heap_stays_within_budget() {
         q.indices = indices.clone();
         let out_mib = match target {
             Target::M2_5 if !indices.is_empty() => (n * n * 16 * indices.len() * 4) as f64 / MIB,
+            Target::M5 if !indices.is_empty() => (n * n * 4 * indices.len() * 4) as f64 / MIB,
             Target::M10 if !indices.is_empty() => (n * n * indices.len() * 4) as f64 / MIB,
             Target::M2_5 => (n * n * 16 * 4 * 2) as f64 / MIB,
+            Target::M5 => (n * n * 4 * 10 * 2) as f64 / MIB,
             Target::M10 => (n * n * 10 * 2) as f64 / MIB,
         };
         let limit = mib << 20;

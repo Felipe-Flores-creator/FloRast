@@ -407,6 +407,7 @@ job = florast.super_resolve(output, *, resolution=None, index=None, bbox=None, d
 | `resolution` | Input | Output |
 |---|---|---|
 | `10` (default without `index`) | the ten 10 m and 20 m bands | B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12 at 10 m. The four 10 m bands are unchanged |
+| `5` (default with `index`) | the ten bands | the ten, in the same order, at 5 m. With an index that only uses B02, B03, B04 or B08, those four are enough |
 | `2.5` | B04, B03, B02 and B08 | the same four, in that order, at 2.5 m |
 
 Input is given in one of two ways:
@@ -423,34 +424,40 @@ florast.super_resolve("plot_2m5.tif", resolution=2.5, bands={
 ```
 
 **High-resolution indices.** With `index`, the output is indices computed from the refined bands (f32, NaN for
-no data): one name, or a list to get one per band, in that order. Without `resolution`, the finest one that
-works for all of them is used.
+no data): one name, or a list to get one per band, in that order. All of them come at 10 and 5 m (5 m without
+`resolution`); those marked in the right column, also at 2.5 m.
 
-| `index` | Formula | Use | Resolution |
+| `index` | Formula | Use | Also at 2.5 m? |
 |---|---|---|---|
-| `"ndvi"` | (B08 − B04) / (B08 + B04) | vegetation | 2.5 m |
-| `"gndvi"` | (B08 − B03) / (B08 + B03) | chlorophyll | 2.5 m |
-| `"savi"` | 1.5 · (B08 − B04) / (B08 + B04 + 0.5) | vegetation with visible soil | 2.5 m |
-| `"evi"` | 2.5 · (B08 − B04) / (B08 + 6 · B04 − 7.5 · B02 + 1) | dense vegetation | 2.5 m |
-| `"ndwi"` | (B03 − B08) / (B03 + B08) | water | 2.5 m |
-| `"nbr"` | (B08 − B12) / (B08 + B12) | burned area | 10 m |
-| `"ndmi"` | (B08 − B11) / (B08 + B11) | vegetation moisture | 10 m |
-| `"ndre"` | (B08 − B05) / (B08 + B05) | vigour in dense crops | 10 m |
-| `"mndwi"` | (B03 − B11) / (B03 + B11) | water near urban areas | 10 m |
-| `"ndbi"` | (B11 − B08) / (B11 + B08) | built-up areas | 10 m |
+| `"ndvi"` | (B08 − B04) / (B08 + B04) | vegetation | yes |
+| `"gndvi"` | (B08 − B03) / (B08 + B03) | chlorophyll | yes |
+| `"savi"` | 1.5 · (B08 − B04) / (B08 + B04 + 0.5) | vegetation with visible soil | yes |
+| `"evi"` | 2.5 · (B08 − B04) / (B08 + 6 · B04 − 7.5 · B02 + 1) | dense vegetation | yes |
+| `"ndwi"` | (B03 − B08) / (B03 + B08) | water | yes |
+| `"nbr"` | (B08 − B12) / (B08 + B12) | burned area | no |
+| `"ndmi"` | (B08 − B11) / (B08 + B11) | vegetation moisture | no |
+| `"ndre"` | (B08 − B05) / (B08 + B05) | vigour in dense crops | no |
+| `"mndwi"` | (B03 − B11) / (B03 + B11) | water near urban areas | no |
+| `"ndbi"` | (B11 − B08) / (B11 + B08) | built-up areas | no |
 
 ```python
-florast.super_resolve("ndvi_2m5.tif", index="ndvi", bbox=..., datetime=...).result()
-florast.super_resolve("fire.tif", index=["nbr", "ndmi"], bbox=..., datetime=...).result()
+florast.super_resolve("ndvi_5m.tif", index="ndvi", bbox=..., datetime=...).result()
+florast.super_resolve("fire_10m.tif", index=["nbr", "ndmi"], resolution=10, bbox=..., datetime=...).result()
 ```
 
-**How much it improves**, against cubic interpolation and with known truth (see `docs/STABILITY.md`):
+**How much it improves**, against ordinary enlargement (cubic interpolation), on areas the network did not see
+in training. Real images are degraded and compared with the originals (see `docs/STABILITY.md`):
 
-- **10 m: 44 to 49 % less error** on average (red edge and near infrared, 54 to 63 %; SWIR, 17 to 32 %).
-- **2.5 m: 0 to 4 % less error.** The image looks sharper but carries little new information.
-- **Indices at 10 m: 6 to 53 % less error** than enlarging the 20 m index (NBR: 44 % in farmland, 6 % in a city).
-- **Indices at 2.5 m: 2 to 4 % less error** on the reference image. In another test, over a city, the error was
-  5 to 9 % **higher** than enlarging the index: do not use them to measure there.
+| Product | Less error than ordinary enlargement |
+|---|---|
+| 20 m bands to 10 m | **60 to 62 %** |
+| NBR, NDMI and the other SWIR indices, at 10 m | **44 to 72 %** |
+| NBR at 5 m | **21 to 36 %** |
+| NDVI at 5 m | **9 to 22 %** |
+| Red, green, blue and near infrared at 2.5 m | 0 to 4 % |
+
+At 2.5 m the image looks sharper but carries little new information, and in cities the NDVI may come out
+**worse** than enlarged. To measure, prefer 5 or 10 m.
 
 Keep in mind:
 
@@ -463,8 +470,8 @@ Keep in mind:
 - The scale is read from the file. If it is not declared, 0.0001 is assumed and `job.warnings()` says so;
   `scale` and `offset` set it by hand.
 - It does not remove clouds.
-- **Memory:** the network works by blocks within the `Engine` limit. 128 MiB are enough for 2.5 m and 256 MiB
-  for 10 m, whatever the size of the image.
+- **Memory:** the network works by blocks within the `Engine` limit. 128 MiB are enough for 2.5 m or an NDVI at
+  5 m, and 256 MiB for 10 m or all ten bands at 5 m, whatever the size of the image.
 
 ---
 

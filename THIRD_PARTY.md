@@ -4,7 +4,7 @@ FloRast es MIT (ver `LICENSE`). Incluye además / FloRast is MIT (see `LICENSE`)
 
 | Componente / Component | Origen / Source | Licencia / License |
 |---|---|---|
-| Pesos de las redes SEN2SRLite (`crates/florast-sr/models/`), convertidos con `tools/sr-weights/convert.py` / SEN2SRLite network weights, converted | [tacofoundation/SEN2SR](https://huggingface.co/tacofoundation/SEN2SR), ESA OpenSR | CC0-1.0 |
+| Pesos de la red SEN2SRLite de 2,5 m (`models/sen2srlite_rgbn_x4`), convertidos con `tools/sr-weights/convert.py`. Las redes `florast_*` parten de SEN2SRLite y se reentrenaron con `tools/sr-weights/train.py` (MIT) / 2.5 m SEN2SRLite weights, converted; the `florast_*` networks start from SEN2SRLite and were retrained | [tacofoundation/SEN2SR](https://huggingface.co/tacofoundation/SEN2SR), ESA OpenSR | CC0-1.0 |
 | `vendor/async-tiff` (modificado / modified) | [developmentseed/async-tiff](https://github.com/developmentseed/async-tiff) | MIT |
 | Dependencias de Rust / Rust dependencies | `Cargo.lock` | La de cada una / Each one's own |
 

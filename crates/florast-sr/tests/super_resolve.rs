@@ -189,6 +189,27 @@ fn fine_bands_keep_the_original_means() {
     }
 }
 
+/// A 5 m, las diez bandas conservan el valor original y van en el mismo
+/// orden que a 10 m.
+#[test]
+fn five_meters_keeps_the_original_means() {
+    let tmp = Tmp::new("five");
+    let files = bands(&tmp, true, SCALE);
+    let out = tmp.path("x.tif");
+    let (r, rep) = run(&Request::new(Origin::Files(files), &out, Target::M5));
+    r.unwrap();
+    assert_eq!((rep.size, rep.pixel), ((480, 480), 5.0));
+    assert_eq!(rep.bands, Target::M10.bands());
+    let (a, sp) = read(&out);
+    assert_eq!(sp.scale_offset, vec![SCALE; 10]);
+    for (b, i) in [(0, 0), (1, 1), (2, 2), (6, 3)] {
+        check_means(&a, b, &scene(10, 240, i, true), 2);
+    }
+    for (b, i) in [(3, 4), (4, 5), (5, 6), (7, 7), (8, 8), (9, 9)] {
+        check_means(&a, b, &scene(20, 120, i, true), 4);
+    }
+}
+
 /// Mismo resultado con cualquier tamaño de bloque y recortando.
 #[test]
 fn result_does_not_depend_on_blocks_or_crop() {
@@ -201,7 +222,7 @@ fn result_does_not_depend_on_blocks_or_crop() {
         let same = a.iter().zip(b).filter(|(x, y)| x == y).count();
         assert!(same as f64 > 0.999 * a.len() as f64);
     };
-    for (target, f) in [(Target::M2_5, 4), (Target::M10, 1)] {
+    for (target, f) in [(Target::M2_5, 4), (Target::M5, 2), (Target::M10, 1)] {
         let mut req = Request::new(Origin::Files(files.clone()), tmp.path("a.tif"), target);
         run(&req).0.unwrap();
         let (whole, sp) = read(&tmp.path("a.tif"));
@@ -243,19 +264,16 @@ fn read_f32(path: &str) -> (Array3<f32>, RasterSpec) {
 }
 
 /// Cada índice es su fórmula sobre las bandas afinadas, con NaN donde no hay
-/// dato, en los dos productos.
+/// dato, en los tres productos.
 #[test]
 fn indices_come_from_the_refined_bands() {
     use SpectralIndex::*;
     let tmp = Tmp::new("index");
     let files = bands(&tmp, true, SCALE);
     let fine = [Ndvi, Gndvi, Savi, Evi, Ndwi];
-    assert_eq!(Target::finest(&fine).unwrap(), Target::M2_5);
-    for i in [Nbr, Ndmi, Ndre, Mndwi, Ndbi] {
-        assert_eq!(Target::finest(&[Ndvi, i]).unwrap(), Target::M10);
-    }
     for (target, list) in [
         (Target::M2_5, &fine[..]),
+        (Target::M5, &SpectralIndex::ALL[..]),
         (Target::M10, &SpectralIndex::ALL[..]),
     ] {
         let mut req = Request::new(Origin::Files(files.clone()), tmp.path("b.tif"), target);
@@ -309,6 +327,26 @@ fn indices_come_from_the_refined_bands() {
                 );
             }
         }
+    }
+
+    // A 5 m, un índice que solo usa bandas de 10 m no pide las de 20 m y da
+    // lo mismo que junto a los demás.
+    let mut req = Request::new(Origin::Files(files.clone()), tmp.path("i.tif"), Target::M5);
+    req.indices = SpectralIndex::ALL.to_vec();
+    run(&req).0.unwrap();
+    let all = read_f32(&tmp.path("i.tif")).0;
+    let mut four = files.clone();
+    four.retain(|n, _| TEN.contains(n));
+    req.origin = Origin::Files(four);
+    req.indices = vec![Ndvi];
+    run(&req).0.unwrap();
+    let one = read_f32(&tmp.path("i.tif")).0;
+    for ((_, r, c), v) in one.indexed_iter() {
+        let w = all[[0, r, c]];
+        assert!(
+            (v.is_nan() && w.is_nan()) || (v - w).abs() < 1e-3,
+            "{v} {w}"
+        );
     }
 
     // A 2,5 m no hay SWIR: error claro y sin archivo.

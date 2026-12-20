@@ -72,31 +72,25 @@ Verificado contra `gdalwarp` y PDAL (ver `docs/STABILITY.md`).
 
 ### Superresolución de Sentinel-2 (aprendizaje automático)
 
+Usted elige la resolución (10, 5 o 2,5 m) y la memoria; la red trabaja por bloques dentro del límite.
+
 ```python
 region = dict(bbox=(-71.10, -34.45, -70.99, -34.36), datetime="2026-01-01T00:00:00Z/2026-02-28T23:59:59Z")
-motor = florast.Engine(memory_mib=256)         # la red también respeta este límite
+motor = florast.Engine(memory_mib=256)
 
-# Las diez bandas a 10 m: las de 20 m (borde rojo, SWIR) se afinan guiadas por las de 10 m.
-florast.super_resolve("campo_10m.tif", resolution=10, engine=motor, **region).result()
+florast.super_resolve("campo_10m.tif", resolution=10, engine=motor, **region).result()  # las diez bandas a 10 m
+florast.super_resolve("campo_5m.tif", resolution=5, engine=motor, **region).result()    # las diez bandas a 5 m
 
-# Rojo, verde, azul e infrarrojo cercano, de 10 m a 2,5 m.
-florast.super_resolve("campo_2m5.tif", resolution=2.5, engine=motor, **region).result()
+# Índices en alta resolución, uno por banda (a 5 m si no indica resolution).
+florast.super_resolve("fuego_5m.tif", index=["nbr", "ndmi"], engine=motor, **region).result()
+florast.super_resolve("ndvi_5m.tif", index="ndvi", engine=motor, **region).result()
 ```
 
-No necesita tarjeta gráfica ni instalar PyTorch. Medido frente a la interpolación cúbica: a 10 m, entre
-**44 y 49 % menos error**; a 2,5 m, bordes más nítidos pero solo **0 a 4 % menos error**. El detalle añadido es
-una estimación, no una medición: el promedio de cada píxel original se conserva.
-
-Con `index` se obtiene directamente el índice en alta resolución (uno o varios, uno por banda):
-
-```python
-florast.super_resolve("ndvi_2m5.tif", index="ndvi", engine=motor, **region).result()            # 2,5 m
-florast.super_resolve("fuego_10m.tif", index=["nbr", "ndmi"], engine=motor, **region).result()  # 10 m
-```
-
-`ndvi`, `gndvi`, `savi`, `evi` y `ndwi` llegan a 2,5 m; `nbr`, `ndmi`, `ndre`, `mndwi` y `ndbi`, a 10 m. A 10 m
-la ganancia es grande (**6 a 53 % menos error** que ampliar el índice); a 2,5 m es pequeña (2 a 4 %) y en ciudad
-puede no haberla.
+No necesita tarjeta gráfica ni instalar PyTorch. Las redes de 5 y 10 m se reentrenaron para FloRast con 36
+escenas reales. Medido en zonas que no vieron, frente a la ampliación común (cúbica): bandas de 20 m a 10 m,
+**60 a 62 % menos error**; NBR a 5 m, **21 a 36 % menos**; NDVI a 5 m, **9 a 22 % menos**. A 2,5 m (solo rojo,
+verde, azul e infrarrojo) la ganancia es de 0 a 4 %. El detalle añadido es una estimación, no una medición: el
+promedio de cada píxel original se conserva.
 
 ### Elegir memoria y velocidad
 

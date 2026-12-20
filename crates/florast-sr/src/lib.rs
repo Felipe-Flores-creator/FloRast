@@ -1,16 +1,18 @@
 //! `florast-sr`: superresolución de Sentinel-2 con aprendizaje automático.
 //!
-//! Dos productos:
+//! Tres productos:
 //!
 //! - **2,5 m** (B04, B03, B02, B08), desde las bandas de 10 m;
+//! - **5 m** con las diez bandas, o solo con las cuatro de 10 m;
 //! - **10 m** con las diez bandas: las de 20 m (B05, B06, B07, B8A, B11,
 //!   B12) se afinan guiadas por las de 10 m.
 //!
 //! De las bandas afinadas se obtienen también índices espectrales (NDVI,
 //! NBR…): ver [`Request::indices`].
 //!
-//! Las redes son las SEN2SRLite de ESA OpenSR (pesos CC0-1.0, incluidos en
-//! el binario: ~0,4 MB). La inferencia es Rust puro, por bloques y dentro del
+//! La red de 2,5 m es SEN2SRLite, de ESA OpenSR (CC0-1.0). Las de 5 y 10 m
+//! parten de ella y se reentrenaron para FloRast con escenas reales
+//! (`tools/sr-weights/train.py`). Van incluidas en el binario: ~0,7 MB. La inferencia es Rust puro, por bloques y dentro del
 //! presupuesto de memoria del motor. Ver [`SuperResolved`].
 //!
 //! El detalle añadido es una **estimación** aprendida, no una medición.
@@ -35,7 +37,7 @@ use florast_stac::{Client, EARTH_SEARCH, Item, Search};
 use florast_warp::LonLatBox;
 use florast_warp::merge::is_same_file;
 use futures::StreamExt;
-pub use source::{Input, SuperResolved};
+pub use source::{AllBands5m, Input, SuperResolved};
 
 /// Bandas de 10 y 20 m: nombre oficial y nombre en Earth Search.
 const BANDS: [(&str, &str); 10] = [
@@ -73,6 +75,8 @@ pub fn band_name(s: &str) -> Result<&'static str> {
 pub enum Target {
     /// 2,5 m: B04, B03, B02 y B08.
     M2_5,
+    /// 5 m: las diez bandas.
+    M5,
     /// 10 m: las diez bandas.
     M10,
 }
@@ -82,35 +86,23 @@ impl Target {
     pub fn parse(resolution: f64) -> Result<Self> {
         if resolution == 2.5 {
             Ok(Self::M2_5)
+        } else if resolution == 5.0 {
+            Ok(Self::M5)
         } else if resolution == 10.0 {
             Ok(Self::M10)
         } else {
             Err(invalid(format!(
-                "resolución {resolution} no disponible: use 2.5 (B04, B03, B02 y B08) o 10 (las \
-                 diez bandas)"
+                "resolución {resolution} no disponible: use 10 o 5 (las diez bandas), o 2.5 \
+                 (B04, B03, B02 y B08)"
             )))
         }
-    }
-
-    /// La mayor resolución que sirve para todos los `indices`: 2,5 m si solo
-    /// usan bandas de 10 m; 10 m si alguno usa una de 20 m (SWIR, borde rojo).
-    pub fn finest(indices: &[SpectralIndex]) -> Result<Self> {
-        let fine = Self::M2_5.bands();
-        for i in indices {
-            for b in index_bands(*i)? {
-                if !fine.contains(&b) {
-                    return Ok(Self::M10);
-                }
-            }
-        }
-        Ok(Self::M2_5)
     }
 
     /// Bandas del producto, en orden.
     pub fn bands(self) -> Vec<&'static str> {
         match self {
             Self::M2_5 => vec!["B04", "B03", "B02", "B08"],
-            Self::M10 => BANDS.iter().map(|b| b.0).collect(),
+            Self::M5 | Self::M10 => BANDS.iter().map(|b| b.0).collect(),
         }
     }
 }
@@ -188,6 +180,24 @@ impl Request {
             offset: None,
             cog: CogOptions::default(),
         }
+    }
+}
+
+impl Request {
+    /// Bandas que se calculan, en orden. A 5 m, si ningún índice usa bandas
+    /// de 20 m bastan las cuatro de 10 m.
+    pub fn bands(&self) -> Result<Vec<&'static str>> {
+        let fine = Target::M2_5.bands();
+        if self.target == Target::M5 && !self.indices.is_empty() {
+            let mut used = Vec::new();
+            for i in &self.indices {
+                used.extend(index_bands(*i)?);
+            }
+            if used.iter().all(|b| fine.contains(b)) {
+                return Ok(fine);
+            }
+        }
+        Ok(self.target.bands())
     }
 }
 
@@ -283,7 +293,7 @@ fn find_scene(req: &Request, p: &mut Prepare<'_>, report: &Mutex<Report>) -> Res
         r.datetime = item.datetime().map(str::to_string);
         r.cloud_cover = item.number("eo:cloud_cover");
     }
-    let names = req.target.bands();
+    let names = req.bands()?;
     BANDS
         .iter()
         .filter(|b| names.contains(&b.0))
@@ -409,7 +419,7 @@ fn area(s: &RasterSpec, bbox: Option<[f64; 4]>) -> Result<Window> {
 /// bandas que entrega la red: así una diferencia normalizada queda siempre
 /// entre −1 y 1.
 fn index_exprs(req: &Request, source: Arc<dyn BlockSource>) -> Result<Vec<Raster>> {
-    let names = req.target.bands();
+    let names = req.bands()?;
     req.indices
         .iter()
         .map(|i| {
@@ -431,14 +441,14 @@ fn index_exprs(req: &Request, source: Arc<dyn BlockSource>) -> Result<Vec<Raster
 /// Comprueba que los índices se puedan calcular en el producto pedido y
 /// devuelve un aviso si alguno no gana nada.
 fn check_indices(req: &Request) -> Result<Option<String>> {
-    let names = req.target.bands();
+    let names = req.bands()?;
     let fine = Target::M2_5.bands();
     let mut same = Vec::new();
     for i in &req.indices {
         let bands = index_bands(*i)?;
         if let Some(b) = bands.iter().find(|b| !names.contains(b)) {
             return Err(invalid(format!(
-                "{} usa la banda {b}, que no existe a 2,5 m: pida resolución 10",
+                "{} usa la banda {b}, que no llega a 2,5 m: pida resolución 5 o 10",
                 i.name()
             )));
         }
@@ -449,7 +459,7 @@ fn check_indices(req: &Request) -> Result<Option<String>> {
     Ok((!same.is_empty()).then(|| {
         format!(
             "{}: a 10 m usa solo bandas que ya son de 10 m, así que sale en su resolución \
-             original; para afinarlo pida resolución 2.5",
+             original; para afinarlo pida resolución 5",
             same.join(", ")
         )
     }))
@@ -462,7 +472,7 @@ pub fn prepare(req: &Request, p: &mut Prepare<'_>, report: &Arc<Mutex<Report>>) 
             f(&mut r);
         }
     };
-    let names = req.target.bands();
+    let names = req.bands()?;
     let mut warnings: Vec<String> = check_indices(req)?.into_iter().collect();
 
     // 1. Archivos de cada banda.
@@ -519,12 +529,37 @@ pub fn prepare(req: &Request, p: &mut Prepare<'_>, report: &Arc<Mutex<Report>>) 
     // 3. Red y fuente.
     p.stage("planificación");
     let mut get = |n: &[&'static str]| input(n, &files, &opened, req, &mut warnings);
-    let source = match req.target {
+    let source: Arc<dyn BlockSource> = match req.target {
         Target::M2_5 => {
             let ten = get(&["B04", "B03", "B02", "B08"])?;
             check_pixel(ten.src.spec(), 10.0)?;
             let w = area(ten.src.spec(), req.bbox)?;
-            SuperResolved::to_2m5(ten, w, Some(memory))?
+            Arc::new(SuperResolved::to_2m5(ten, w, Some(memory))?)
+        }
+        Target::M5 if names.len() == 4 => {
+            let ten = get(&["B04", "B03", "B02", "B08"])?;
+            check_pixel(ten.src.spec(), 10.0)?;
+            let w = area(ten.src.spec(), req.bbox)?;
+            Arc::new(SuperResolved::to_5m(ten, w, Some(memory))?)
+        }
+        Target::M5 => {
+            let guide = get(&["B02", "B03", "B04", "B08"])?;
+            let twenty = get(&["B05", "B06", "B07", "B8A", "B11", "B12"])?;
+            check_pixel(guide.src.spec(), 10.0)?;
+            check_pixel(twenty.src.spec(), 20.0)?;
+            let w = area(twenty.src.spec(), req.bbox)?;
+            let pick = |i: usize| (guide.bands[i], guide.scale[i]);
+            let (bands, scale) = [2, 1, 0, 3].map(pick).into_iter().unzip();
+            let ten = Input {
+                src: Arc::clone(&guide.src),
+                bands,
+                scale,
+            };
+            // Primero la de 20 m, que comprueba que las dos grillas calcen.
+            let rswir = SuperResolved::rswir_to_5m(guide, twenty, w, Some(memory))?;
+            let w10 = Window::new(2 * w.col, 2 * w.row, 2 * w.width, 2 * w.height);
+            let rgbn = SuperResolved::to_5m(ten, w10, None)?;
+            Arc::new(AllBands5m::new(rgbn, rswir)?)
         }
         Target::M10 => {
             let ten = get(&["B02", "B03", "B04", "B08"])?;
@@ -532,7 +567,7 @@ pub fn prepare(req: &Request, p: &mut Prepare<'_>, report: &Arc<Mutex<Report>>) 
             check_pixel(ten.src.spec(), 10.0)?;
             check_pixel(twenty.src.spec(), 20.0)?;
             let w = area(twenty.src.spec(), req.bbox)?;
-            SuperResolved::to_10m(ten, twenty, w, Some(memory))?
+            Arc::new(SuperResolved::to_10m(ten, twenty, w, Some(memory))?)
         }
     };
     let mut spec = source.spec().clone();
@@ -558,9 +593,9 @@ pub fn prepare(req: &Request, p: &mut Prepare<'_>, report: &Arc<Mutex<Report>>) 
     });
     let sink = CogWriter::create(&req.output, spec, req.cog)?;
     if req.indices.is_empty() {
-        return MapJob::copy(Arc::new(source), Box::new(sink));
+        return MapJob::copy(source, Box::new(sink));
     }
-    let (job, _) = map_job(&index_exprs(req, Arc::new(source))?, Box::new(sink))?;
+    let (job, _) = map_job(&index_exprs(req, source)?, Box::new(sink))?;
     Ok(job)
 }
 

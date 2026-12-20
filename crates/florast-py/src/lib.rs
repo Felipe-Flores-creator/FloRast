@@ -888,11 +888,13 @@ enum IndexArg {
 /// `resolution=2.5`: B04, B03, B02 y B08 de 10 m a 2,5 m.
 /// `resolution=10`: las seis bandas de 20 m a 10 m, junto a las cuatro de
 /// 10 m sin cambios (orden: B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12).
+/// `resolution=5`: las diez bandas a 5 m, en ese mismo orden.
 ///
 /// Con `index` escribe índices calculados con las bandas ya afinadas: un
-/// nombre o una lista (f32, uno por banda de la salida). `ndvi`, `gndvi`,
-/// `savi`, `evi` y `ndwi` llegan a 2,5 m; `nbr`, `ndmi`, `ndre`, `mndwi` y
-/// `ndbi`, a 10 m. Sin `resolution` se usa la mayor que sirva para todos.
+/// nombre o una lista (f32, uno por banda de la salida), a 5 m si no se
+/// indica `resolution`. Todos salen a 10 y 5 m: `ndvi`, `gndvi`, `savi`,
+/// `evi`, `ndwi`, `nbr`, `ndmi`, `ndre`, `mndwi` y `ndbi`. Los cinco
+/// primeros llegan también a 2,5 m.
 ///
 /// Entrada, una de dos: `bbox` (oeste, sur, este, norte, en grados) y
 /// `datetime`, y se usa la escena menos nubosa que cubre la región; o `bands`,
@@ -995,7 +997,7 @@ fn super_resolve(
         let target = match resolution {
             Some(r) => Target::parse(r),
             None if indices.is_empty() => Ok(Target::M10),
-            None => Target::finest(&indices),
+            None => Ok(Target::M5),
         }
         .map_err(to_py)?;
         let mut req = florast_sr::Request::new(origin, output, target);

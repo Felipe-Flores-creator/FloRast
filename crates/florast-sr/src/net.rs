@@ -247,11 +247,23 @@ impl Net {
         Self::load(w, 4, 4, 4)
     }
 
+    /// Rojo, verde, azul e infrarrojo cercano de 10 m → 5 m.
+    pub fn rgbn_x2() -> Result<Self> {
+        let w = include_bytes!("../models/florast_rgbn_x2.safetensors");
+        Self::load(w, 4, 4, 2)
+    }
+
     /// B05, B06, B07, B8A, B11 y B12 (interpoladas a 10 m) más B02, B03, B04
     /// y B08 → las seis primeras a 10 m.
     pub fn rswir_x2() -> Result<Self> {
-        let w = include_bytes!("../models/sen2srlite_rswir_x2.safetensors");
+        let w = include_bytes!("../models/florast_rswir_x2.safetensors");
         Self::load(w, 10, 6, 1)
+    }
+
+    /// Las mismas entradas que [`Net::rswir_x2`] → las seis primeras a 5 m.
+    pub fn rswir_x4() -> Result<Self> {
+        let w = include_bytes!("../models/florast_rswir_x4.safetensors");
+        Self::load(w, 10, 6, 2)
     }
 
     /// Bandas de entrada.
@@ -384,7 +396,12 @@ mod tests {
     /// El resultado no depende de cómo se parte la imagen.
     #[test]
     fn crops_match_the_whole() {
-        for net in [Net::rgbn_x4().unwrap(), Net::rswir_x2().unwrap()] {
+        for net in [
+            Net::rgbn_x4().unwrap(),
+            Net::rgbn_x2().unwrap(),
+            Net::rswir_x2().unwrap(),
+            Net::rswir_x4().unwrap(),
+        ] {
             let x = noise(net.inputs(), 130, 141);
             let t = CancelToken::new();
             let whole = net.run(&x, &t).unwrap();

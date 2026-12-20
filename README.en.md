@@ -72,31 +72,25 @@ Checked against `gdalwarp` and PDAL (see `docs/STABILITY.md`, Spanish only).
 
 ### Sentinel-2 super-resolution (machine learning)
 
+You choose the resolution (10, 5 or 2.5 m) and the memory; the network works by blocks within the limit.
+
 ```python
 region = dict(bbox=(-71.10, -34.45, -70.99, -34.36), datetime="2026-01-01T00:00:00Z/2026-02-28T23:59:59Z")
-engine = florast.Engine(memory_mib=256)        # the network respects this limit too
+engine = florast.Engine(memory_mib=256)
 
-# All ten bands at 10 m: the 20 m ones (red edge, SWIR) are refined using the 10 m ones as a guide.
-florast.super_resolve("field_10m.tif", resolution=10, engine=engine, **region).result()
+florast.super_resolve("field_10m.tif", resolution=10, engine=engine, **region).result()  # all ten bands at 10 m
+florast.super_resolve("field_5m.tif", resolution=5, engine=engine, **region).result()    # all ten bands at 5 m
 
-# Red, green, blue and near infrared, from 10 m to 2.5 m.
-florast.super_resolve("field_2m5.tif", resolution=2.5, engine=engine, **region).result()
+# High-resolution indices, one per band (5 m unless resolution is given).
+florast.super_resolve("fire_5m.tif", index=["nbr", "ndmi"], engine=engine, **region).result()
+florast.super_resolve("ndvi_5m.tif", index="ndvi", engine=engine, **region).result()
 ```
 
-No graphics card or PyTorch needed. Measured against cubic interpolation: at 10 m, **44 to 49 % less
-error**; at 2.5 m, sharper edges but only **0 to 4 % less error**. The added detail is an estimate, not a
-measurement: the average of each original pixel is preserved.
-
-With `index` you get the index itself at high resolution (one or several, one per band):
-
-```python
-florast.super_resolve("ndvi_2m5.tif", index="ndvi", engine=engine, **region).result()          # 2.5 m
-florast.super_resolve("fire_10m.tif", index=["nbr", "ndmi"], engine=engine, **region).result()  # 10 m
-```
-
-`ndvi`, `gndvi`, `savi`, `evi` and `ndwi` reach 2.5 m; `nbr`, `ndmi`, `ndre`, `mndwi` and `ndbi`, 10 m. At 10 m
-the gain is large (**6 to 53 % less error** than enlarging the index); at 2.5 m it is small (2 to 4 %) and there
-may be none in cities.
+No graphics card or PyTorch needed. The 5 m and 10 m networks were retrained for FloRast on 36 real scenes.
+Measured on areas they never saw, against ordinary (cubic) enlargement: 20 m bands to 10 m, **60 to 62 % less
+error**; NBR at 5 m, **21 to 36 % less**; NDVI at 5 m, **9 to 22 % less**. At 2.5 m (red, green, blue and near
+infrared only) the gain is 0 to 4 %. The added detail is an estimate, not a measurement: the average of each
+original pixel is preserved.
 
 ### Choosing memory and speed
 

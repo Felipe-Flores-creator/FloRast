@@ -355,6 +355,24 @@ escala más abajo; y la red de 2,5 m no se entrenó para ir de 40 a 10 m. El RMS
 A 10 m la mejora es clara. A 2,5 m es marginal, y en zona urbana el índice puede salir peor que ampliado. El par
 de referencia es la única prueba a la escala para la que se entrenó la red, y es una sola imagen.
 
+**Redes propias y 5 m (2026-12-20).** RMSE × 10 000 en seis zonas que no se usaron para entrenar (Viña del Mar,
+O'Higgins, Santiago, Lautaro, Maipú, Quillota), con la imagen empeorada al factor de cada producto:
+
+| Producto | Ampliación común (cúbica) | Red de SEN2SR | FloRast |
+|---|---|---|---|
+| NDVI, ×2 (como de 10 a 5 m) | 500 | 507 | **435** |
+| NBR, ×2 (de 20 a 10 m) | 530 | 361 | **238** |
+| NDMI, ×2 (de 20 a 10 m) | 441 | 282 | **181** |
+| NBR, ×4 (como de 20 a 5 m) | 866 | 757 (×2 y cúbica) | **578** |
+| NDMI, ×4 (como de 20 a 5 m) | 678 | 608 (×2 y cúbica) | **484** |
+
+En `compare_sr.py`, las bandas de 20 m a 10 m pasaron de 44–49 % a **60–62 % menos error** que la cúbica, y los
+índices con SWIR, de 6–53 % a **44–72 %**. Con `super_resolve` y las escenas de `FloRast_pruebas` (prueba 03),
+NBR a 5 m: −21 a −36 %; NDVI a 5 m: −9 a −22 %.
+
+**Límite:** en la única imagen con 2,5 m reales (el par de referencia de SEN2SR), el NDVI a 5 m mejora solo de 390 a
+370 (−5 %, la red de SEN2SR promediada da 375). Las cifras con imágenes empeoradas pueden ser optimistas.
+
 ### Memoria
 
 `florast-bench/tests/memory_sr.rs`, asignador instrumentado, bandas sintéticas en teselas de 1024:
@@ -369,6 +387,9 @@ de referencia es la única prueba a la escala para la que se entrenó la red, y 
 | 10 m | 4096² | 320 MiB | 512 MiB | +327,9 MiB | 30,5 s (8 hilos) |
 | NDVI a 2,5 m (2026-12-20) | 2048² | 256 MiB | 128 MiB | +70,1 MiB | 20,7 s (4 hilos) |
 | los diez índices a 10 m (2026-12-20) | 2048² | 160 MiB | 256 MiB | +144,9 MiB | 16,9 s (4 hilos) |
+| NDVI a 5 m (2026-12-20) | 2048² | 64 MiB | 128 MiB | +75,0 MiB | 15,8 s (4 hilos) |
+| las diez bandas a 5 m (2026-12-20) | 2048² | 320 MiB | 256 MiB | +141,2 MiB | 52,8 s (4 hilos) |
+| los diez índices a 5 m (2026-12-20) | 2048² | 640 MiB | 256 MiB | +153,0 MiB | 82,0 s (4 hilos) |
 
 ### Valores
 

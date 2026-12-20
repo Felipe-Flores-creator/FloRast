@@ -13,9 +13,9 @@
 use std::sync::Arc;
 
 use florast_core::{
-    Affine, BlockData, BlockSource, CancelToken, DType, Element, Fetched, FloRastError, RasterSpec,
-    ReadCost, ReadPlan, Reservation, Result, ScaleOffset, SourceCtx, Window, fill_block,
-    with_block,
+    Affine, BlockData, BlockSource, CancelToken, Combine, DType, Element, Fetched, FloRastError,
+    RasterSpec, ReadCost, ReadPlan, Reservation, Result, ScaleOffset, SourceCtx, Window,
+    fill_block, sequential_plan, with_block,
 };
 use futures::FutureExt;
 use futures::future::{BoxFuture, try_join_all};
@@ -29,6 +29,7 @@ const SMOOTH: usize = 2;
 const FILL: usize = 8;
 
 /// Bandas de una misma grilla que entran a la red.
+#[derive(Clone)]
 pub struct Input {
     /// Fuente con todas las bandas.
     pub src: Arc<dyn BlockSource>,
@@ -300,10 +301,49 @@ impl SuperResolved {
         })
     }
 
+    /// 10 m → 5 m, con las mismas entradas que [`SuperResolved::to_2m5`].
+    pub fn to_5m(ten: Input, area: Window, memory: Option<Reservation>) -> Result<Self> {
+        let spec = refined(ten.src.spec(), area, 2, ten.scale.clone());
+        Self::build(Inner {
+            net: Net::rgbn_x2()?,
+            ten,
+            twenty: None,
+            origin: (area.col, area.row),
+            spec,
+            order: (0..4).map(Band::Net).collect(),
+            _memory: memory,
+        })
+    }
+
+    /// 20 m → 5 m, guiado por las bandas de 10 m: entrega solo B05, B06, B07,
+    /// B8A, B11 y B12. Entradas como en [`SuperResolved::to_10m`].
+    pub fn rswir_to_5m(
+        ten: Input,
+        twenty: Input,
+        area: Window,
+        memory: Option<Reservation>,
+    ) -> Result<Self> {
+        let order = (0..6).map(Band::Net).collect();
+        Self::guided(Net::rswir_x4()?, order, ten, twenty, area, memory)
+    }
+
     /// 20 m → 10 m. `ten`: B02, B03, B04, B08; `twenty`: B05, B06, B07, B8A,
     /// B11, B12; `area`, en píxeles de 20 m. Entrega las diez bandas en
     /// orden; las cuatro de 10 m van sin cambios.
     pub fn to_10m(
+        ten: Input,
+        twenty: Input,
+        area: Window,
+        memory: Option<Reservation>,
+    ) -> Result<Self> {
+        let order = ORDER_10M.to_vec();
+        Self::guided(Net::rswir_x2()?, order, ten, twenty, area, memory)
+    }
+
+    /// Bandas de 20 m afinadas con la guía de las de 10 m.
+    fn guided(
+        net: Net,
+        order: Vec<Band>,
         ten: Input,
         twenty: Input,
         area: Window,
@@ -329,7 +369,7 @@ impl SuperResolved {
                 a.dtype, a.nodata, b.dtype, b.nodata
             )));
         }
-        let scale = ORDER_10M
+        let scale = order
             .iter()
             .filter_map(|o| match o {
                 Band::Net(i) => twenty.scale.get(*i),
@@ -337,14 +377,14 @@ impl SuperResolved {
             })
             .copied()
             .collect();
-        let spec = refined(b, area, 2, scale);
+        let spec = refined(b, area, 2 * net.scale(), scale);
         Self::build(Inner {
-            net: Net::rswir_x2()?,
+            net,
             ten,
             twenty: Some(twenty),
             origin: (area.col, area.row),
             spec,
-            order: ORDER_10M.to_vec(),
+            order,
             _memory: memory,
         })
     }
@@ -402,7 +442,8 @@ const COARSE: usize = RADIUS / 2 + 1;
 impl Inner {
     /// Cuántas veces se afina.
     fn factor(&self) -> usize {
-        if self.twenty.is_some() { 2 } else { 4 }
+        let guided = if self.twenty.is_some() { 2 } else { 1 };
+        guided * self.net.scale()
     }
 
     fn zones(&self, w: Window) -> Zones {
@@ -579,6 +620,65 @@ fn copy_band(
         let value = |r: usize, c: usize| s[[from, r + row, c + col]].to_f64();
         with_block!(&mut *out, a => put_band(a, band, value));
     });
+}
+
+/// Las diez bandas a 5 m, en el orden de 10 m: junta las de
+/// [`SuperResolved::to_5m`] y las de [`SuperResolved::rswir_to_5m`], que se
+/// calculan una después de la otra para no sumar su memoria.
+pub struct AllBands5m {
+    members: Vec<Arc<dyn BlockSource>>,
+    spec: RasterSpec,
+}
+
+/// Posición en la salida de cada banda de los dos miembros.
+const PLACES_5M: [&[usize]; 2] = [&[2, 1, 0, 6], &[3, 4, 5, 7, 8, 9]];
+
+impl AllBands5m {
+    /// `rgbn` y `rswir` deben cubrir la misma zona.
+    pub fn new(rgbn: SuperResolved, rswir: SuperResolved) -> Result<Self> {
+        let (a, b) = (rgbn.spec(), rswir.spec());
+        if !a.same_grid(b) || a.dtype != b.dtype || (a.bands, b.bands) != (4, 6) {
+            return Err(invalid("las bandas de 5 m no cubren la misma zona"));
+        }
+        let mut spec = a.clone();
+        spec.bands = 10;
+        spec.scale_offset = vec![ScaleOffset::default(); 10];
+        for (places, s) in PLACES_5M.iter().zip([a, b]) {
+            for (p, so) in places.iter().zip(&s.scale_offset) {
+                spec.scale_offset[*p] = *so;
+            }
+        }
+        Ok(Self {
+            members: vec![Arc::new(rgbn), Arc::new(rswir)],
+            spec,
+        })
+    }
+}
+
+struct Places;
+
+impl Combine for Places {
+    fn init(&self, spec: &RasterSpec, window: Window) -> Result<BlockData> {
+        fill_block(spec, window, spec.nodata.unwrap_or(f64::NAN))
+    }
+    fn add(&self, acc: &mut BlockData, member: usize, block: &BlockData) -> Result<()> {
+        let places = PLACES_5M
+            .get(member)
+            .ok_or_else(|| FloRastError::internal("miembro de más a 5 m"))?;
+        for (i, p) in places.iter().enumerate() {
+            copy_band(acc, *p, block, i, (0, 0));
+        }
+        Ok(())
+    }
+}
+
+impl BlockSource for AllBands5m {
+    fn spec(&self) -> &RasterSpec {
+        &self.spec
+    }
+    fn plan(&self, window: Window, ctx: &SourceCtx<'_>) -> Result<Box<dyn ReadPlan>> {
+        sequential_plan(&self.members, &self.spec, window, ctx, Arc::new(Places))
+    }
 }
 
 impl BlockSource for SuperResolved {

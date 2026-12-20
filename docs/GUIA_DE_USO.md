@@ -404,6 +404,7 @@ job = florast.super_resolve(output, *, resolution=None, index=None, bbox=None, d
 | `resolution` | Entrada | Salida |
 |---|---|---|
 | `10` (por defecto sin `index`) | las diez bandas de 10 y 20 m | B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12 a 10 m. Las cuatro de 10 m van sin cambios |
+| `5` (por defecto con `index`) | las diez bandas | las diez, en el mismo orden, a 5 m. Con un índice que solo usa B02, B03, B04 o B08, bastan esas cuatro |
 | `2.5` | B04, B03, B02 y B08 | las mismas cuatro, en ese orden, a 2,5 m |
 
 La entrada se da de una de estas dos formas:
@@ -420,34 +421,40 @@ florast.super_resolve("lote_2m5.tif", resolution=2.5, bands={
 ```
 
 **Índices en alta resolución.** Con `index`, la salida son índices calculados con las bandas ya afinadas (f32,
-NaN sin dato): un nombre, o una lista y sale uno por banda, en ese orden. Si no indica `resolution`, se usa la
-mayor que sirva para todos los pedidos.
+NaN sin dato): un nombre, o una lista y sale uno por banda, en ese orden. Todos salen a 10 y 5 m (5 m si no
+indica `resolution`); los de la columna derecha, también a 2,5 m.
 
-| `index` | Fórmula | Uso | Resolución |
+| `index` | Fórmula | Uso | ¿También a 2,5 m? |
 |---|---|---|---|
-| `"ndvi"` | (B08 − B04) / (B08 + B04) | vegetación | 2,5 m |
-| `"gndvi"` | (B08 − B03) / (B08 + B03) | clorofila | 2,5 m |
-| `"savi"` | 1,5 · (B08 − B04) / (B08 + B04 + 0,5) | vegetación con suelo a la vista | 2,5 m |
-| `"evi"` | 2,5 · (B08 − B04) / (B08 + 6 · B04 − 7,5 · B02 + 1) | vegetación densa | 2,5 m |
-| `"ndwi"` | (B03 − B08) / (B03 + B08) | agua | 2,5 m |
-| `"nbr"` | (B08 − B12) / (B08 + B12) | área quemada | 10 m |
-| `"ndmi"` | (B08 − B11) / (B08 + B11) | humedad de la vegetación | 10 m |
-| `"ndre"` | (B08 − B05) / (B08 + B05) | vigor en cultivos densos | 10 m |
-| `"mndwi"` | (B03 − B11) / (B03 + B11) | agua junto a zonas urbanas | 10 m |
-| `"ndbi"` | (B11 − B08) / (B11 + B08) | zonas construidas | 10 m |
+| `"ndvi"` | (B08 − B04) / (B08 + B04) | vegetación | sí |
+| `"gndvi"` | (B08 − B03) / (B08 + B03) | clorofila | sí |
+| `"savi"` | 1,5 · (B08 − B04) / (B08 + B04 + 0,5) | vegetación con suelo a la vista | sí |
+| `"evi"` | 2,5 · (B08 − B04) / (B08 + 6 · B04 − 7,5 · B02 + 1) | vegetación densa | sí |
+| `"ndwi"` | (B03 − B08) / (B03 + B08) | agua | sí |
+| `"nbr"` | (B08 − B12) / (B08 + B12) | área quemada | no |
+| `"ndmi"` | (B08 − B11) / (B08 + B11) | humedad de la vegetación | no |
+| `"ndre"` | (B08 − B05) / (B08 + B05) | vigor en cultivos densos | no |
+| `"mndwi"` | (B03 − B11) / (B03 + B11) | agua junto a zonas urbanas | no |
+| `"ndbi"` | (B11 − B08) / (B11 + B08) | zonas construidas | no |
 
 ```python
-florast.super_resolve("ndvi_2m5.tif", index="ndvi", bbox=..., datetime=...).result()
-florast.super_resolve("fuego.tif", index=["nbr", "ndmi"], bbox=..., datetime=...).result()
+florast.super_resolve("ndvi_5m.tif", index="ndvi", bbox=..., datetime=...).result()
+florast.super_resolve("fuego_10m.tif", index=["nbr", "ndmi"], resolution=10, bbox=..., datetime=...).result()
 ```
 
-**Cuánto mejora**, frente a la interpolación cúbica y con la verdad conocida (ver `docs/STABILITY.md`):
+**Cuánto mejora**, frente a la ampliación común (interpolación cúbica), en zonas que la red no vio al entrenar.
+Se empeoran imágenes reales y se comparan con las originales (ver `docs/STABILITY.md`):
 
-- **10 m: 44 a 49 % menos error** en promedio (borde rojo e infrarrojo, 54 a 63 %; SWIR, 17 a 32 %).
-- **2,5 m: 0 a 4 % menos error.** La imagen se ve más nítida, pero aporta poca información nueva.
-- **Índices a 10 m: 6 a 53 % menos error** que ampliar el índice de 20 m (NBR: 44 % en campo, 6 % en ciudad).
-- **Índices a 2,5 m: 2 a 4 % menos error** en la imagen de referencia. En otra prueba, en zona urbana, el error
-  fue 5 a 9 % **mayor** que el de ampliar el índice: ahí no los use para medir.
+| Producto | Menos error que la ampliación común |
+|---|---|
+| Bandas de 20 m a 10 m | **60 a 62 %** |
+| NBR, NDMI y demás índices con SWIR, a 10 m | **44 a 72 %** |
+| NBR a 5 m | **21 a 36 %** |
+| NDVI a 5 m | **9 a 22 %** |
+| Rojo, verde, azul e infrarrojo a 2,5 m | 0 a 4 % |
+
+A 2,5 m la imagen se ve más nítida, pero aporta poca información nueva, y en ciudad el NDVI puede salir **peor**
+que ampliado. Para medir, prefiera 5 o 10 m.
 
 Tenga presente:
 
@@ -460,8 +467,8 @@ Tenga presente:
 - La escala se lee del archivo. Si no la declara, se supone 0,0001 y `job.warnings()` avisa; `scale` y
   `offset` la fijan a mano.
 - No quita nubes.
-- **Memoria:** la red trabaja por bloques dentro del límite del `Engine`. Bastan 128 MiB para 2,5 m y 256 MiB
-  para 10 m, sin importar el tamaño de la imagen.
+- **Memoria:** la red trabaja por bloques dentro del límite del `Engine`. Bastan 128 MiB para 2,5 m o para un NDVI a
+  5 m, y 256 MiB para 10 m o las diez bandas a 5 m, sin importar el tamaño de la imagen.
 
 ---
 
