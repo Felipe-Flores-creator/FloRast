@@ -13,7 +13,7 @@ block, within a fixed memory limit and with millisecond cancellation.
 > **How is it different from GDAL? When should you use one or the other?** See
 > [docs/en/FLORAST_AND_GDAL.md](docs/en/FLORAST_AND_GDAL.md).
 
-Status: **0.0.4, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
+Status: **0.0.5, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
 `pip install florast` (64-bit Windows).
 
 ## Using it from Python

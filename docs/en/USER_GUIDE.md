@@ -6,7 +6,7 @@ This guide explains how to use FloRast as a **Python library**: from a script, t
 or a notebook (Jupyter, VS Code), without QGIS. It covers **every command** in the library, with
 its options, and ready-to-copy recipes.
 
-FloRast version: 0.0.4. All examples in this guide were tested with the package installed with
+FloRast version: 0.0.5. All examples in this guide were tested with the package installed with
 `pip` in a clean environment. Mosaic, LiDAR and striped GeoTIFFs need version 0.0.3 or later.
 
 ---
@@ -40,7 +40,7 @@ start of the line) and the third installs FloRast. To check that it is installed
 python -c "import florast; print(florast.__version__)"
 ```
 
-It should print the version number, for example `0.0.4`.
+It should print the version number, for example `0.0.5`.
 
 Other useful commands:
 
@@ -396,7 +396,7 @@ job = florast.lidar_to_raster(files, output, *, resolution, statistic="max", att
 
 ### 4.11 `florast.super_resolve`: Sentinel-2 super-resolution
 
-Refines the resolution with pre-trained neural networks, shipped with the package. Needs version 0.0.4 or later.
+Refines the resolution with pre-trained neural networks, shipped with the package. Needs version 0.0.5 or later (5 m and own networks).
 
 ```python
 job = florast.super_resolve(output, *, resolution=None, index=None, bbox=None, datetime=None,

@@ -6,7 +6,7 @@ Este documento explica, primero en palabras simples, qué es FloRast, en qué es
 sirve; después lo compara con GDAL punto por punto. Distingue siempre entre lo **medido** en este
 proyecto (con su fuente) y lo que es **diseño o cálculo**.
 
-Estado: versión 0.0.4, en desarrollo (Fases 0 a 5 de 6, más la parte vectorial). Probado en
+Estado: versión 0.0.5, en desarrollo (Fases 0 a 5 de 6, más la parte vectorial). Probado en
 Windows 11 con QGIS 4.4.0 (GDAL 3.13.3).
 
 ---
@@ -249,7 +249,7 @@ espectral (Sentinel-2)**.
 | Qué es | Biblioteca general de lectura, escritura y transformación de datos geoespaciales | Motor para un flujo concreto: STAC → COG en la nube → reproyección y mosaico → cálculo por bloques → COG |
 | Formatos ráster | 138 controladores en GDAL 3.13.3 (medido en la instalación de QGIS 4.4) | Lee GeoTIFF/COG con Deflate, LZW, ZSTD y JPEG; escribe COG |
 | Lenguaje | C y C++, con muchas dependencias de C (PROJ, libtiff, curl…) | Rust, sin dependencias de C obligatorias |
-| Madurez | Décadas de uso; base de QGIS, ArcGIS, R, Python geoespacial | Versión 0.0.4, en desarrollo |
+| Madurez | Décadas de uso; base de QGIS, ArcGIS, R, Python geoespacial | Versión 0.0.5, en desarrollo |
 | Búsqueda STAC | Sí: controladores `STACIT` y `STACTA` (presentes en GDAL 3.13.3) | Sí, propia y mínima (búsqueda paginada, con reintentos) |
 | Composición temporal (mediana, percentiles por píxel a lo largo del tiempo) | No como operación propia: se arma con NumPy, xarray o pasos manuales | Sí, integrada y por bloques |
 

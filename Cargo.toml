@@ -16,7 +16,7 @@ members = [
 exclude = ["vendor/async-tiff"]
 
 [workspace.package]
-version = "0.0.4"
+version = "0.0.5"
 edition = "2024"
 license = "MIT"
 authors = ["Felipe Flores Cuadra <felipe.ignacio.geo@gmail.com>"]
