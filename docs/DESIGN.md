@@ -717,7 +717,13 @@ depender el resultado del recorte. Aquí el promedio de los píxeles finos de ca
 valor: es local, exacto y fácil de explicar. Por eso **la salida no es idéntica a la de SEN2SR**, y no se comparó
 con su versión en PyTorch.
 
-**Pendiente:** bandas de 20 m a 2,5 m (SEN2SR publica esa tercera red), modo aislado y enmascarar nubes.
+**Índices (2026-12-20).** `index` aplica la fórmula a las bandas ya afinadas: `SuperResolved` es la fuente de un
+grafo (`map_job`), así que no hay archivo intermedio y la memoria se reserva igual. No se afina un índice ya
+calculado: las redes se entrenaron con reflectancias. Las reflectancias negativas valen 0 antes de la fórmula,
+para que una diferencia normalizada quede entre −1 y 1. Las fórmulas son las de `SpectralIndex`, compartidas con
+`composite`, que por eso acepta también los seis índices nuevos.
+
+**Pendiente:** bandas de 20 m (y NBR, NDMI…) a 2,5 m (SEN2SR publica esa tercera red), modo aislado y enmascarar nubes.
 
 ## 11. Próximos pasos
 

@@ -23,6 +23,12 @@ pub fn nbr(nir: &Raster, swir2: &Raster) -> Raster {
     normalized_difference(nir, swir2)
 }
 
+/// SAVI = 1,5 · (NIR − Rojo) / (NIR + Rojo + 0,5), con reflectancias en
+/// `[0, 1]`.
+pub fn savi(nir: &Raster, red: &Raster) -> Raster {
+    1.5 * (nir - red) / (nir + red + 0.5)
+}
+
 /// EVI = 2,5 · (NIR − Rojo) / (NIR + 6 · Rojo − 7,5 · Azul + 1), con
 /// reflectancias en `[0, 1]`.
 pub fn evi(nir: &Raster, red: &Raster, blue: &Raster) -> Raster {

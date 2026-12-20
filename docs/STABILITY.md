@@ -335,6 +335,26 @@ original, frente a la interpolación cúbica.
 Límites: son dos zonas y una imagen de referencia; el protocolo de Wald supone que lo aprendido vale igual una
 escala más abajo; y la red de 2,5 m no se entrenó para ir de 40 a 10 m. El RMSE no premia los bordes nítidos.
 
+**Índices (2026-12-20).** Cambio del RMSE del índice frente a dos alternativas: ampliar el índice ya calculado
+(cúbica) / calcularlo con las bandas ampliadas (a 10 m, con las de 10 m intactas).
+
+| Índice (20 m desde 40 m) | Agrícola | Urbano |
+|---|---|---|
+| NBR | −44,4 % / −32,4 % | −6,2 % / −17,6 % |
+| NDMI y NDBI | −48,6 % / −33,4 % | −19,6 % / −20,5 % |
+| NDRE | −50,0 % / −53,8 % | −29,1 % / −51,9 % |
+| MNDWI | −53,1 % / −31,7 % | −48,5 % / −19,9 % |
+
+| Índice (×4) | Par de referencia, 10 m a 2,5 m | Agrícola, 40 a 10 m | Urbano, 40 a 10 m |
+|---|---|---|---|
+| NDVI | −2,8 % / −3,0 % | −0,9 % / −1,8 % | **+7,6 % / +7,0 %** |
+| GNDVI y NDWI | −2,2 % / −2,7 % | +1,9 % / +0,9 % | **+5,3 % / +4,6 %** |
+| SAVI | −2,8 % / −2,9 % | −2,6 % / −2,8 % | **+6,6 % / +6,5 %** |
+| EVI (limitado a [−1, 1]) | −3,6 % / −0,2 % | −3,1 % / −3,2 % | **+8,5 % / +8,3 %** |
+
+A 10 m la mejora es clara. A 2,5 m es marginal, y en zona urbana el índice puede salir peor que ampliado. El par
+de referencia es la única prueba a la escala para la que se entrenó la red, y es una sola imagen.
+
 ### Memoria
 
 `florast-bench/tests/memory_sr.rs`, asignador instrumentado, bandas sintéticas en teselas de 1024:
@@ -347,11 +367,14 @@ escala más abajo; y la red de 2,5 m no se entrenó para ir de 40 a 10 m. El RMS
 | 10 m | 1024² | 20 MiB | 256 MiB | +120,3 MiB | 3,6 s (4 hilos) |
 | 10 m | 4096² | 320 MiB | 256 MiB | +165,1 MiB | 48,2 s (4 hilos) |
 | 10 m | 4096² | 320 MiB | 512 MiB | +327,9 MiB | 30,5 s (8 hilos) |
+| NDVI a 2,5 m (2026-12-20) | 2048² | 256 MiB | 128 MiB | +70,1 MiB | 20,7 s (4 hilos) |
+| los diez índices a 10 m (2026-12-20) | 2048² | 160 MiB | 256 MiB | +144,9 MiB | 16,9 s (4 hilos) |
 
 ### Valores
 
 `florast-sr/tests/super_resolve.rs`: promedios iguales al dato original (±0,5 por redondeo), sin dato conservado,
 bandas de 10 m intactas, mismo resultado con bloques de 512 y 80 píxeles y al recortar, y errores claros.
+Cada índice es igual a su fórmula sobre las bandas afinadas (±1e-5, relativo si pasa de 1), con NaN sin dato.
 
 ## Pendiente (sin medir todavía)
 

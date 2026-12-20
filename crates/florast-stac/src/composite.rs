@@ -43,21 +43,63 @@ pub enum SpectralIndex {
     Nbr,
     /// 2,5 · (NIR − Rojo) / (NIR + 6 · Rojo − 7,5 · Azul + 1).
     Evi,
+    /// (NIR − Verde) / (NIR + Verde).
+    Gndvi,
+    /// 1,5 · (NIR − Rojo) / (NIR + Rojo + 0,5).
+    Savi,
+    /// (NIR − Borde rojo 1) / (NIR + Borde rojo 1).
+    Ndre,
+    /// (NIR − SWIR1) / (NIR + SWIR1).
+    Ndmi,
+    /// (Verde − SWIR1) / (Verde + SWIR1).
+    Mndwi,
+    /// (SWIR1 − NIR) / (SWIR1 + NIR).
+    Ndbi,
 }
 
 impl SpectralIndex {
-    /// Desde su nombre (`"ndvi"`, `"ndwi"`, `"nbr"`, `"evi"`; sin distinguir
-    /// mayúsculas).
-    pub fn parse(s: &str) -> Result<Self> {
-        match s.to_ascii_lowercase().as_str() {
-            "ndvi" => Ok(Self::Ndvi),
-            "ndwi" => Ok(Self::Ndwi),
-            "nbr" => Ok(Self::Nbr),
-            "evi" => Ok(Self::Evi),
-            o => Err(FloRastError::InvalidInput(format!(
-                "índice '{o}' desconocido (use ndvi, ndwi, nbr o evi)"
-            ))),
+    /// Todos los índices.
+    pub const ALL: [Self; 10] = [
+        Self::Ndvi,
+        Self::Ndwi,
+        Self::Nbr,
+        Self::Evi,
+        Self::Gndvi,
+        Self::Savi,
+        Self::Ndre,
+        Self::Ndmi,
+        Self::Mndwi,
+        Self::Ndbi,
+    ];
+
+    /// Nombre en minúsculas.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ndvi => "ndvi",
+            Self::Ndwi => "ndwi",
+            Self::Nbr => "nbr",
+            Self::Evi => "evi",
+            Self::Gndvi => "gndvi",
+            Self::Savi => "savi",
+            Self::Ndre => "ndre",
+            Self::Ndmi => "ndmi",
+            Self::Mndwi => "mndwi",
+            Self::Ndbi => "ndbi",
         }
+    }
+
+    /// Desde su nombre (ver [`Self::name`]; sin distinguir mayúsculas).
+    pub fn parse(s: &str) -> Result<Self> {
+        let k = s.trim().to_ascii_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|i| i.name() == k)
+            .ok_or_else(|| {
+                FloRastError::InvalidInput(format!(
+                    "índice '{s}' desconocido (use {})",
+                    Self::ALL.map(Self::name).join(", ")
+                ))
+            })
     }
 
     /// Assets de reflectancia que usa, en el orden de la fórmula.
@@ -67,15 +109,27 @@ impl SpectralIndex {
             Self::Ndwi => &["green", "nir"],
             Self::Nbr => &["nir", "swir22"],
             Self::Evi => &["nir", "red", "blue"],
+            Self::Gndvi => &["nir", "green"],
+            Self::Savi => &["nir", "red"],
+            Self::Ndre => &["nir", "rededge1"],
+            Self::Ndmi => &["nir", "swir16"],
+            Self::Mndwi => &["green", "swir16"],
+            Self::Ndbi => &["swir16", "nir"],
         }
     }
 
-    fn formula(self, b: &[Raster]) -> Raster {
+    /// Expresión del índice. `b`: reflectancias en el orden de
+    /// [`Self::assets`].
+    pub fn formula(self, b: &[Raster]) -> Raster {
         match self {
             Self::Ndvi => index::ndvi(&b[0], &b[1]),
             Self::Ndwi => index::ndwi(&b[0], &b[1]),
             Self::Nbr => index::nbr(&b[0], &b[1]),
             Self::Evi => index::evi(&b[0], &b[1], &b[2]),
+            Self::Savi => index::savi(&b[0], &b[1]),
+            Self::Gndvi | Self::Ndre | Self::Ndmi | Self::Mndwi | Self::Ndbi => {
+                index::normalized_difference(&b[0], &b[1])
+            }
         }
     }
 }

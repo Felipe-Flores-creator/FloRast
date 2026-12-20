@@ -874,12 +874,25 @@ enum BandFile {
     Numbered(PathBuf, usize),
 }
 
+/// Un índice o varios.
+#[derive(FromPyObject)]
+enum IndexArg {
+    One(String),
+    Many(Vec<String>),
+}
+
 /// Superresolución de Sentinel-2 con aprendizaje automático, por bloques y
 /// dentro del límite de memoria del motor. Vuelve de inmediato con un `Job`.
 ///
+/// Sin `index` escribe las bandas (`resolution=10` por defecto).
 /// `resolution=2.5`: B04, B03, B02 y B08 de 10 m a 2,5 m.
 /// `resolution=10`: las seis bandas de 20 m a 10 m, junto a las cuatro de
 /// 10 m sin cambios (orden: B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12).
+///
+/// Con `index` escribe índices calculados con las bandas ya afinadas: un
+/// nombre o una lista (f32, uno por banda de la salida). `ndvi`, `gndvi`,
+/// `savi`, `evi` y `ndwi` llegan a 2,5 m; `nbr`, `ndmi`, `ndre`, `mndwi` y
+/// `ndbi`, a 10 m. Sin `resolution` se usa la mayor que sirva para todos.
 ///
 /// Entrada, una de dos: `bbox` (oeste, sur, este, norte, en grados) y
 /// `datetime`, y se usa la escena menos nubosa que cubre la región; o `bands`,
@@ -890,15 +903,16 @@ enum BandFile {
 /// original. El detalle añadido es una estimación de la red, no una medición.
 #[pyfunction]
 #[pyo3(signature = (
-    output, *, resolution=10.0, bbox=None, datetime=None, bands=None, max_cloud=None, scale=None,
-    offset=None, catalog=None, collection=None, tile_size=512, deflate_level=6, engine=None,
+    output, *, resolution=None, index=None, bbox=None, datetime=None, bands=None, max_cloud=None,
+    scale=None, offset=None, catalog=None, collection=None, tile_size=512, deflate_level=6, engine=None,
     on_progress=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn super_resolve(
     py: Python<'_>,
     output: PathBuf,
-    resolution: f64,
+    resolution: Option<f64>,
+    index: Option<IndexArg>,
     bbox: Option<[f64; 4]>,
     datetime: Option<&str>,
     bands: Option<HashMap<String, BandFile>>,
@@ -962,8 +976,30 @@ fn super_resolve(
                 ));
             }
         };
-        let target = Target::parse(resolution).map_err(to_py)?;
+        let names = match index {
+            None => Vec::new(),
+            Some(IndexArg::One(s)) => vec![s],
+            Some(IndexArg::Many(v)) if v.is_empty() => {
+                return Err(InvalidInputError::new_err(
+                    "index está vacío: dé al menos un índice, o no lo indique para obtener las \
+                     bandas",
+                ));
+            }
+            Some(IndexArg::Many(v)) => v,
+        };
+        let indices = names
+            .iter()
+            .map(|s| SpectralIndex::parse(s))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(to_py)?;
+        let target = match resolution {
+            Some(r) => Target::parse(r),
+            None if indices.is_empty() => Ok(Target::M10),
+            None => Target::finest(&indices),
+        }
+        .map_err(to_py)?;
         let mut req = florast_sr::Request::new(origin, output, target);
+        req.indices = indices;
         req.bbox = bbox;
         req.scale = scale;
         req.offset = offset;

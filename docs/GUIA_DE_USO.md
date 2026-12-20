@@ -157,7 +157,7 @@ job = florast.composite(bbox=None, datetime=None, output=None, *, aoi=None, inde
 | `aoi` | — | Polígono de la zona, archivo GeoJSON. La salida cubre su rectángulo envolvente y queda sin dato fuera del polígono |
 | `datetime` | obligatorio | Rango de fechas: `"2025-12-01T00:00:00Z/2026-02-28T23:59:59Z"` (inicio/fin, en UTC) |
 | `output` | obligatorio | Ruta del GeoTIFF de salida, por ejemplo `"ndvi.tif"` |
-| `index` | `"ndvi"` | Índice: `"ndvi"` (vegetación), `"ndwi"` (agua), `"nbr"` (área quemada), `"evi"` (vegetación densa) |
+| `index` | `"ndvi"` | Índice: `"ndvi"` (vegetación), `"ndwi"` (agua), `"nbr"` (área quemada), `"evi"` (vegetación densa), `"gndvi"`, `"savi"`, `"ndre"`, `"ndmi"`, `"mndwi"`, `"ndbi"` (ver 4.11) |
 | `statistic` | `"median"` | Resumen en el tiempo: `"median"`, `"mean"`, `"min"`, `"max"`, `"count"` (cuántas fechas válidas) o un percentil `"p10"`, `"p90"`… (de `p0` a `p100`) |
 | `max_cloud` | sin límite | Descarta escenas con más de este porcentaje de nubes, por ejemplo `30` |
 | `scl_exclude` | `(0, 1, 3, 8, 9, 10)` | Clases de la capa SCL de Sentinel-2 que se tratan como sin dato: sin dato, saturado, sombra de nube, nubes y cirros. `[]` = sin máscara de nubes |
@@ -396,14 +396,14 @@ job = florast.lidar_to_raster(files, output, *, resolution, statistic="max", att
 Afina la resolución con redes neuronales ya entrenadas, incluidas en el paquete. Necesita la versión 0.0.4 o posterior.
 
 ```python
-job = florast.super_resolve(output, *, resolution=10.0, bbox=None, datetime=None, bands=None,
-                            max_cloud=None, scale=None, offset=None, catalog=None, collection=None,
+job = florast.super_resolve(output, *, resolution=None, index=None, bbox=None, datetime=None,
+                            bands=None, max_cloud=None, scale=None, offset=None, catalog=None, collection=None,
                             tile_size=512, deflate_level=6, engine=None, on_progress=None)
 ```
 
 | `resolution` | Entrada | Salida |
 |---|---|---|
-| `10` (por defecto) | las diez bandas de 10 y 20 m | B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12 a 10 m. Las cuatro de 10 m van sin cambios |
+| `10` (por defecto sin `index`) | las diez bandas de 10 y 20 m | B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12 a 10 m. Las cuatro de 10 m van sin cambios |
 | `2.5` | B04, B03, B02 y B08 | las mismas cuatro, en ese orden, a 2,5 m |
 
 La entrada se da de una de estas dos formas:
@@ -419,18 +419,44 @@ florast.super_resolve("lote_2m5.tif", resolution=2.5, bands={
 }).result()
 ```
 
+**Índices en alta resolución.** Con `index`, la salida son índices calculados con las bandas ya afinadas (f32,
+NaN sin dato): un nombre, o una lista y sale uno por banda, en ese orden. Si no indica `resolution`, se usa la
+mayor que sirva para todos los pedidos.
+
+| `index` | Fórmula | Uso | Resolución |
+|---|---|---|---|
+| `"ndvi"` | (B08 − B04) / (B08 + B04) | vegetación | 2,5 m |
+| `"gndvi"` | (B08 − B03) / (B08 + B03) | clorofila | 2,5 m |
+| `"savi"` | 1,5 · (B08 − B04) / (B08 + B04 + 0,5) | vegetación con suelo a la vista | 2,5 m |
+| `"evi"` | 2,5 · (B08 − B04) / (B08 + 6 · B04 − 7,5 · B02 + 1) | vegetación densa | 2,5 m |
+| `"ndwi"` | (B03 − B08) / (B03 + B08) | agua | 2,5 m |
+| `"nbr"` | (B08 − B12) / (B08 + B12) | área quemada | 10 m |
+| `"ndmi"` | (B08 − B11) / (B08 + B11) | humedad de la vegetación | 10 m |
+| `"ndre"` | (B08 − B05) / (B08 + B05) | vigor en cultivos densos | 10 m |
+| `"mndwi"` | (B03 − B11) / (B03 + B11) | agua junto a zonas urbanas | 10 m |
+| `"ndbi"` | (B11 − B08) / (B11 + B08) | zonas construidas | 10 m |
+
+```python
+florast.super_resolve("ndvi_2m5.tif", index="ndvi", bbox=..., datetime=...).result()
+florast.super_resolve("fuego.tif", index=["nbr", "ndmi"], bbox=..., datetime=...).result()
+```
+
 **Cuánto mejora**, frente a la interpolación cúbica y con la verdad conocida (ver `docs/STABILITY.md`):
 
 - **10 m: 44 a 49 % menos error** en promedio (borde rojo e infrarrojo, 54 a 63 %; SWIR, 17 a 32 %).
 - **2,5 m: 0 a 4 % menos error.** La imagen se ve más nítida, pero aporta poca información nueva.
+- **Índices a 10 m: 6 a 53 % menos error** que ampliar el índice de 20 m (NBR: 44 % en campo, 6 % en ciudad).
+- **Índices a 2,5 m: 2 a 4 % menos error** en la imagen de referencia. En otra prueba, en zona urbana, el error
+  fue 5 a 9 % **mayor** que el de ampliar el índice: ahí no los use para medir.
 
 Tenga presente:
 
 - El detalle añadido es **una estimación de la red, no una medición**. Sirve para ver mejor los bordes y
   trabajar con todas las bandas a 10 m; no para medir objetos que Sentinel-2 no alcanza a ver.
 - El promedio de los píxeles finos dentro de cada píxel original es el valor original: las estadísticas
-  por zona no cambian.
-- Solo vale para bandas originales de Sentinel-2 en su proyección UTM, no para un NDVI ni para un dron.
+  por zona de las bandas no cambian. En los índices el promedio puede variar un poco, porque son cocientes.
+- Solo vale para bandas originales de Sentinel-2 en su proyección UTM, no para un dron ni para un NDVI ya
+  calculado: para un NDVI fino, dé las bandas y use `index`.
 - La escala se lee del archivo. Si no la declara, se supone 0,0001 y `job.warnings()` avisa; `scale` y
   `offset` la fijan a mano.
 - No quita nubes.

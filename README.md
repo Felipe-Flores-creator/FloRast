@@ -87,6 +87,17 @@ No necesita tarjeta gráfica ni instalar PyTorch. Medido frente a la interpolaci
 **44 y 49 % menos error**; a 2,5 m, bordes más nítidos pero solo **0 a 4 % menos error**. El detalle añadido es
 una estimación, no una medición: el promedio de cada píxel original se conserva.
 
+Con `index` se obtiene directamente el índice en alta resolución (uno o varios, uno por banda):
+
+```python
+florast.super_resolve("ndvi_2m5.tif", index="ndvi", engine=motor, **region).result()            # 2,5 m
+florast.super_resolve("fuego_10m.tif", index=["nbr", "ndmi"], engine=motor, **region).result()  # 10 m
+```
+
+`ndvi`, `gndvi`, `savi`, `evi` y `ndwi` llegan a 2,5 m; `nbr`, `ndmi`, `ndre`, `mndwi` y `ndbi`, a 10 m. A 10 m
+la ganancia es grande (**6 a 53 % menos error** que ampliar el índice); a 2,5 m es pequeña (2 a 4 %) y en ciudad
+puede no haberla.
+
 ### Elegir memoria y velocidad
 
 ```python

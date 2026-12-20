@@ -11,7 +11,7 @@ use std::sync::Arc;
 use florast_bench::alloc::CountingAlloc;
 use florast_core::*;
 use florast_io::{CogOptions, CogWriter};
-use florast_sr::{Files, Origin, Request, Target, band_name};
+use florast_sr::{Files, Origin, Request, SpectralIndex, Target, band_name};
 use ndarray::Array3;
 
 #[global_allocator]
@@ -61,14 +61,18 @@ fn heap_stays_within_budget() {
     let names = [
         "B02", "B03", "B04", "B08", "B05", "B06", "B07", "B8A", "B11", "B12",
     ];
-    // (producto, lado en píxeles de 10 m, MiB, hilos)
-    for (target, n, mib, threads) in [
-        (Target::M2_5, 512, 128, 4),
-        (Target::M2_5, 2048, 128, 4),
-        (Target::M2_5, 2048, 512, 8),
-        (Target::M10, 1024, 256, 4),
-        (Target::M10, 4096, 256, 4),
-        (Target::M10, 4096, 512, 8),
+    let all = SpectralIndex::ALL.to_vec();
+    let ndvi = vec![SpectralIndex::Ndvi];
+    // (producto, lado en píxeles de 10 m, MiB, hilos, índices)
+    for (target, n, mib, threads, indices) in [
+        (Target::M2_5, 512, 128, 4, vec![]),
+        (Target::M2_5, 2048, 128, 4, vec![]),
+        (Target::M2_5, 2048, 512, 8, vec![]),
+        (Target::M10, 1024, 256, 4, vec![]),
+        (Target::M10, 4096, 256, 4, vec![]),
+        (Target::M10, 4096, 512, 8, vec![]),
+        (Target::M2_5, 2048, 128, 4, ndvi),
+        (Target::M10, 2048, 256, 4, all),
     ] {
         let mut files = Files::new();
         for (i, name) in names.iter().enumerate() {
@@ -80,8 +84,11 @@ fn heap_stays_within_budget() {
                 (p.to_string_lossy().into_owned(), 1),
             );
         }
-        let q = Request::new(Origin::Files(files), dir.join("out.tif"), target);
+        let mut q = Request::new(Origin::Files(files), dir.join("out.tif"), target);
+        q.indices = indices.clone();
         let out_mib = match target {
+            Target::M2_5 if !indices.is_empty() => (n * n * 16 * indices.len() * 4) as f64 / MIB,
+            Target::M10 if !indices.is_empty() => (n * n * indices.len() * 4) as f64 / MIB,
             Target::M2_5 => (n * n * 16 * 4 * 2) as f64 / MIB,
             Target::M10 => (n * n * 10 * 2) as f64 / MIB,
         };
@@ -105,8 +112,9 @@ fn heap_stays_within_budget() {
         let used = ALLOC.sample(false).1 - before;
         let s = e.tile_cache().stats();
         eprintln!(
-            "{target:?} {n}² ({threads} hilos): salida {out_mib:.0} MiB, presupuesto {mib} MiB, \
+            "{target:?} {n}², {} índices ({threads} hilos): salida {out_mib:.0} MiB, presupuesto {mib} MiB, \
              reservado {:.1} MiB, heap +{:.1} MiB, {:.1} s, {:.2} lecturas por tesela",
+            indices.len(),
             e.memory_budget().peak() as f64 / MIB,
             used as f64 / MIB,
             t.elapsed().as_secs_f64(),

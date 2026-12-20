@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use florast_core::*;
 use florast_io::{CogOptions, CogSource, CogWriter, StoreOptions};
-use florast_sr::{Files, Origin, Report, Request, Target, band_name};
+use florast_sr::{Files, Origin, Report, Request, SpectralIndex, Target, band_name};
 use ndarray::Array3;
 
 struct Tmp(PathBuf);
@@ -226,6 +226,97 @@ fn result_does_not_depend_on_blocks_or_crop() {
         let same = Array3::from_shape_fn(part.dim(), |(b, y, x)| whole[[b, r + y, c + x]]);
         close(&same, &part);
     }
+}
+
+fn read_f32(path: &str) -> (Array3<f32>, RasterSpec) {
+    futures::executor::block_on(async {
+        let s = CogSource::open(path, &StoreOptions::default())
+            .await
+            .unwrap();
+        let sp = s.spec().clone();
+        let w = Window::new(0, 0, sp.width, sp.height);
+        match s.read_window(w).await.unwrap() {
+            BlockData::F32(a) => (a, sp),
+            o => panic!("{:?}", o.dtype()),
+        }
+    })
+}
+
+/// Cada índice es su fórmula sobre las bandas afinadas, con NaN donde no hay
+/// dato, en los dos productos.
+#[test]
+fn indices_come_from_the_refined_bands() {
+    use SpectralIndex::*;
+    let tmp = Tmp::new("index");
+    let files = bands(&tmp, true, SCALE);
+    let fine = [Ndvi, Gndvi, Savi, Evi, Ndwi];
+    assert_eq!(Target::finest(&fine).unwrap(), Target::M2_5);
+    for i in [Nbr, Ndmi, Ndre, Mndwi, Ndbi] {
+        assert_eq!(Target::finest(&[Ndvi, i]).unwrap(), Target::M10);
+    }
+    for (target, list) in [
+        (Target::M2_5, &fine[..]),
+        (Target::M10, &SpectralIndex::ALL[..]),
+    ] {
+        let mut req = Request::new(Origin::Files(files.clone()), tmp.path("b.tif"), target);
+        run(&req).0.unwrap();
+        let (b, bs) = read(&tmp.path("b.tif"));
+        req.output = tmp.path("i.tif").into();
+        req.indices = list.to_vec();
+        let (r, rep) = run(&req);
+        r.unwrap();
+        // Solo a 10 m hay índices que no ganan nada, y se avisa.
+        assert_eq!(rep.warnings.len(), usize::from(target == Target::M10));
+        let names: Vec<_> = list.iter().map(|i| i.name()).collect();
+        assert_eq!(rep.bands, names);
+        let (a, sp) = read_f32(&tmp.path("i.tif"));
+        assert_eq!(sp.transform, bs.transform);
+        assert!(sp.nodata.unwrap().is_nan());
+        assert_eq!(a.dim(), (list.len(), bs.height, bs.width));
+
+        let order = target.bands();
+        for ((k, r, c), &v) in a.indexed_iter() {
+            let dn = |n: &str| b[[order.iter().position(|o| *o == n).unwrap(), r, c]];
+            let x = |n: &str| (f64::from(dn(n)) * 1e-4 - 0.1).max(0.0);
+            let nd = |p: &str, q: &str| (x(p) - x(q)) / (x(p) + x(q));
+            let (used, want): (&[&str], f64) = match list[k] {
+                Ndvi => (&["B08", "B04"], nd("B08", "B04")),
+                Ndwi => (&["B03", "B08"], nd("B03", "B08")),
+                Gndvi => (&["B08", "B03"], nd("B08", "B03")),
+                Savi => (
+                    &["B08", "B04"],
+                    1.5 * (x("B08") - x("B04")) / (x("B08") + x("B04") + 0.5),
+                ),
+                Evi => (
+                    &["B08", "B04", "B02"],
+                    2.5 * (x("B08") - x("B04"))
+                        / (x("B08") + 6.0 * x("B04") - 7.5 * x("B02") + 1.0),
+                ),
+                Nbr => (&["B08", "B12"], nd("B08", "B12")),
+                Ndre => (&["B08", "B05"], nd("B08", "B05")),
+                Ndmi => (&["B08", "B11"], nd("B08", "B11")),
+                Mndwi => (&["B03", "B11"], nd("B03", "B11")),
+                Ndbi => (&["B11", "B08"], nd("B11", "B08")),
+            };
+            // Sin dato en alguna banda, o división por cero.
+            if used.iter().any(|n| dn(n) == 0) || !want.is_finite() {
+                assert!(v.is_nan(), "{:?} ({r},{c}) debía quedar vacío", list[k]);
+            } else {
+                assert!(
+                    (f64::from(v) - want).abs() < 1e-5 * want.abs().max(1.0),
+                    "{:?}: {v} y {want}",
+                    list[k]
+                );
+            }
+        }
+    }
+
+    // A 2,5 m no hay SWIR: error claro y sin archivo.
+    let mut req = Request::new(Origin::Files(files), tmp.path("no.tif"), Target::M2_5);
+    req.indices = vec![Nbr];
+    let e = run(&req).0.unwrap_err().to_string();
+    assert!(e.contains("nbr") && e.contains("B12"), "{e}");
+    assert!(!std::path::Path::new(&tmp.path("no.tif")).exists());
 }
 
 /// Un solo archivo con las cuatro bandas equivale a cuatro archivos.

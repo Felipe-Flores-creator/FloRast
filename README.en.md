@@ -87,6 +87,17 @@ No graphics card or PyTorch needed. Measured against cubic interpolation: at 10 
 error**; at 2.5 m, sharper edges but only **0 to 4 % less error**. The added detail is an estimate, not a
 measurement: the average of each original pixel is preserved.
 
+With `index` you get the index itself at high resolution (one or several, one per band):
+
+```python
+florast.super_resolve("ndvi_2m5.tif", index="ndvi", engine=engine, **region).result()          # 2.5 m
+florast.super_resolve("fire_10m.tif", index=["nbr", "ndmi"], engine=engine, **region).result()  # 10 m
+```
+
+`ndvi`, `gndvi`, `savi`, `evi` and `ndwi` reach 2.5 m; `nbr`, `ndmi`, `ndre`, `mndwi` and `ndbi`, 10 m. At 10 m
+the gain is large (**6 to 53 % less error** than enlarging the index); at 2.5 m it is small (2 to 4 %) and there
+may be none in cities.
+
 ### Choosing memory and speed
 
 ```python

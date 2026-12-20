@@ -156,6 +156,8 @@ class SuperResolution(unittest.TestCase):
             {"bands": {"B99": "a.tif"}},
             {"bands": {"B04": "a.tif", "red": "b.tif"}},
             {"bands": {"B04": "a.tif"}, "resolution": 5},
+            {"bands": {"B04": "a.tif"}, "index": "ndxx"},
+            {"bands": {"B04": "a.tif"}, "index": []},
         ]:
             with self.assertRaises(florast.InvalidInputError, msg=str(kw)):
                 florast.super_resolve("x.tif", **kw)
@@ -168,6 +170,20 @@ class SuperResolution(unittest.TestCase):
         four = {b: ("no_existe.tif", i + 1) for i, b in enumerate(["red", "green", "blue", "nir"])}
         with self.assertRaises(florast.NotFoundError):
             florast.super_resolve("x.tif", resolution=2.5, bands=four).result()
+
+    def test_index_picks_the_finest_resolution(self):
+        four = {b: ("no_existe.tif", i + 1) for i, b in enumerate(["red", "green", "blue", "nir"])}
+        # ndvi va a 2,5 m: bastan las cuatro bandas y solo falla el archivo.
+        for index in ("NDVI", ["ndvi", "evi"]):
+            with self.assertRaises(florast.NotFoundError):
+                florast.super_resolve("x.tif", index=index, bands=four).result()
+        # nbr va a 10 m, que necesita las diez.
+        with self.assertRaises(florast.InvalidInputError) as cm:
+            florast.super_resolve("x.tif", index=["ndvi", "nbr"], bands=four).result()
+        self.assertIn("B05", str(cm.exception))
+        with self.assertRaises(florast.InvalidInputError) as cm:
+            florast.super_resolve("x.tif", index="nbr", resolution=2.5, bands=four).result()
+        self.assertIn("B12", str(cm.exception))
 
 
 class Cancellation(unittest.TestCase):

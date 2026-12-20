@@ -155,7 +155,7 @@ job = florast.composite(bbox=None, datetime=None, output=None, *, aoi=None, inde
 | `aoi` | — | Polygon of the area, a GeoJSON file. The output covers its bounding rectangle and is no-data outside the polygon |
 | `datetime` | required | Date range: `"2025-12-01T00:00:00Z/2026-02-28T23:59:59Z"` (start/end, in UTC) |
 | `output` | required | Path of the output GeoTIFF, for example `"ndvi.tif"` |
-| `index` | `"ndvi"` | Index: `"ndvi"` (vegetation), `"ndwi"` (water), `"nbr"` (burned area), `"evi"` (dense vegetation) |
+| `index` | `"ndvi"` | Index: `"ndvi"` (vegetation), `"ndwi"` (water), `"nbr"` (burned area), `"evi"` (dense vegetation), `"gndvi"`, `"savi"`, `"ndre"`, `"ndmi"`, `"mndwi"`, `"ndbi"` (see 4.11) |
 | `statistic` | `"median"` | Summary over time: `"median"`, `"mean"`, `"min"`, `"max"`, `"count"` (number of valid dates) or a percentile `"p10"`, `"p90"`… (from `p0` to `p100`) |
 | `max_cloud` | no limit | Discards scenes with more than this cloud percentage, for example `30` |
 | `scl_exclude` | `(0, 1, 3, 8, 9, 10)` | Classes of the Sentinel-2 SCL layer treated as no data: no data, saturated, cloud shadow, clouds and cirrus. `[]` = no cloud mask |
@@ -399,14 +399,14 @@ job = florast.lidar_to_raster(files, output, *, resolution, statistic="max", att
 Refines the resolution with pre-trained neural networks, shipped with the package. Needs version 0.0.4 or later.
 
 ```python
-job = florast.super_resolve(output, *, resolution=10.0, bbox=None, datetime=None, bands=None,
-                            max_cloud=None, scale=None, offset=None, catalog=None, collection=None,
+job = florast.super_resolve(output, *, resolution=None, index=None, bbox=None, datetime=None,
+                            bands=None, max_cloud=None, scale=None, offset=None, catalog=None, collection=None,
                             tile_size=512, deflate_level=6, engine=None, on_progress=None)
 ```
 
 | `resolution` | Input | Output |
 |---|---|---|
-| `10` (default) | the ten 10 m and 20 m bands | B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12 at 10 m. The four 10 m bands are unchanged |
+| `10` (default without `index`) | the ten 10 m and 20 m bands | B02, B03, B04, B05, B06, B07, B08, B8A, B11, B12 at 10 m. The four 10 m bands are unchanged |
 | `2.5` | B04, B03, B02 and B08 | the same four, in that order, at 2.5 m |
 
 Input is given in one of two ways:
@@ -422,18 +422,44 @@ florast.super_resolve("plot_2m5.tif", resolution=2.5, bands={
 }).result()
 ```
 
+**High-resolution indices.** With `index`, the output is indices computed from the refined bands (f32, NaN for
+no data): one name, or a list to get one per band, in that order. Without `resolution`, the finest one that
+works for all of them is used.
+
+| `index` | Formula | Use | Resolution |
+|---|---|---|---|
+| `"ndvi"` | (B08 − B04) / (B08 + B04) | vegetation | 2.5 m |
+| `"gndvi"` | (B08 − B03) / (B08 + B03) | chlorophyll | 2.5 m |
+| `"savi"` | 1.5 · (B08 − B04) / (B08 + B04 + 0.5) | vegetation with visible soil | 2.5 m |
+| `"evi"` | 2.5 · (B08 − B04) / (B08 + 6 · B04 − 7.5 · B02 + 1) | dense vegetation | 2.5 m |
+| `"ndwi"` | (B03 − B08) / (B03 + B08) | water | 2.5 m |
+| `"nbr"` | (B08 − B12) / (B08 + B12) | burned area | 10 m |
+| `"ndmi"` | (B08 − B11) / (B08 + B11) | vegetation moisture | 10 m |
+| `"ndre"` | (B08 − B05) / (B08 + B05) | vigour in dense crops | 10 m |
+| `"mndwi"` | (B03 − B11) / (B03 + B11) | water near urban areas | 10 m |
+| `"ndbi"` | (B11 − B08) / (B11 + B08) | built-up areas | 10 m |
+
+```python
+florast.super_resolve("ndvi_2m5.tif", index="ndvi", bbox=..., datetime=...).result()
+florast.super_resolve("fire.tif", index=["nbr", "ndmi"], bbox=..., datetime=...).result()
+```
+
 **How much it improves**, against cubic interpolation and with known truth (see `docs/STABILITY.md`):
 
 - **10 m: 44 to 49 % less error** on average (red edge and near infrared, 54 to 63 %; SWIR, 17 to 32 %).
 - **2.5 m: 0 to 4 % less error.** The image looks sharper but carries little new information.
+- **Indices at 10 m: 6 to 53 % less error** than enlarging the 20 m index (NBR: 44 % in farmland, 6 % in a city).
+- **Indices at 2.5 m: 2 to 4 % less error** on the reference image. In another test, over a city, the error was
+  5 to 9 % **higher** than enlarging the index: do not use them to measure there.
 
 Keep in mind:
 
 - The added detail is **an estimate by the network, not a measurement**. It helps to see edges better and
   to work with every band at 10 m; not to measure objects Sentinel-2 cannot see.
 - The average of the fine pixels inside each original pixel is the original value: zonal statistics do
-  not change.
-- It is only valid for original Sentinel-2 bands in their UTM projection, not for an NDVI or a drone.
+  not change for the bands. For indices the average may vary slightly, because they are ratios.
+- It is only valid for original Sentinel-2 bands in their UTM projection, not for a drone or an already
+  computed NDVI: for a fine NDVI, give the bands and use `index`.
 - The scale is read from the file. If it is not declared, 0.0001 is assumed and `job.warnings()` says so;
   `scale` and `offset` set it by hand.
 - It does not remove clouds.

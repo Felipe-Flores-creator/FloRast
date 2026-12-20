@@ -86,6 +86,17 @@ No necesita tarjeta gráfica ni instalar PyTorch. Medido frente a la interpolaci
 **44 y 49 % menos error**; a 2,5 m, bordes más nítidos pero solo **0 a 4 % menos error**. El detalle añadido es
 una estimación, no una medición: el promedio de cada píxel original se conserva.
 
+Con `index` se obtiene directamente el índice en alta resolución (uno o varios, uno por banda):
+
+```python
+florast.super_resolve("ndvi_2m5.tif", index="ndvi", engine=motor, **region).result()            # 2,5 m
+florast.super_resolve("fuego_10m.tif", index=["nbr", "ndmi"], engine=motor, **region).result()  # 10 m
+```
+
+`ndvi`, `gndvi`, `savi`, `evi` y `ndwi` llegan a 2,5 m; `nbr`, `ndmi`, `ndre`, `mndwi` y `ndbi`, a 10 m. A 10 m
+la ganancia es grande (**6 a 53 % menos error** que ampliar el índice); a 2,5 m es pequeña (2 a 4 %) y en ciudad
+puede no haberla.
+
 ## Memoria y velocidad
 
 ```python
@@ -215,6 +226,17 @@ florast.super_resolve("field_2m5.tif", resolution=2.5, engine=engine, **region).
 No graphics card or PyTorch needed. Measured against cubic interpolation: at 10 m, **44 to 49 % less
 error**; at 2.5 m, sharper edges but only **0 to 4 % less error**. The added detail is an estimate, not a
 measurement: the average of each original pixel is preserved.
+
+With `index` you get the index itself at high resolution (one or several, one per band):
+
+```python
+florast.super_resolve("ndvi_2m5.tif", index="ndvi", engine=engine, **region).result()          # 2.5 m
+florast.super_resolve("fire_10m.tif", index=["nbr", "ndmi"], engine=engine, **region).result()  # 10 m
+```
+
+`ndvi`, `gndvi`, `savi`, `evi` and `ndwi` reach 2.5 m; `nbr`, `ndmi`, `ndre`, `mndwi` and `ndbi`, 10 m. At 10 m
+the gain is large (**6 to 53 % less error** than enlarging the index); at 2.5 m it is small (2 to 4 %) and there
+may be none in cities.
 
 ### Memory and speed
 
