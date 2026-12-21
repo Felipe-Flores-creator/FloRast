@@ -1,0 +1,34 @@
+# Verificación pesada de la parte GeoIA (florast-ml) fuera del PC del usuario.
+# Runner Windows (no Linux: decisión del proyecto). Ver docs/DESIGN.md §10 duodecies.
+name: geoia
+
+on:
+  push:
+    branches: [main]
+    paths: ["crates/florast-ml/**", "crates/florast-core/**", "crates/florast-io/**",
+            "crates/florast-vector/**", "Cargo.toml", "Cargo.lock", ".github/workflows/geoia.yml"]
+  pull_request:
+    paths: ["crates/florast-ml/**", "Cargo.toml", "Cargo.lock", ".github/workflows/geoia.yml"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.95"
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy (florast-ml)
+        run: cargo clippy -p florast-ml --all-targets -- -D warnings
+      - name: Pruebas (florast-ml)
+        run: cargo test -p florast-ml
+      # Próximas fases: comparación contra PyTorch (DeepForest) y entrenamiento corto
+      # de humo sobre el subconjunto NEON de 11 MiB (Zenodo 15420565), con el pico de
+      # memoria como artefacto.

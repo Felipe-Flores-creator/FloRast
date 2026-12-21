@@ -431,6 +431,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "florast-ml"
+version = "0.0.5"
+dependencies = [
+ "florast-core",
+ "florast-vector",
+ "futures",
+ "ndarray",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "florast-ops"
 version = "0.0.5"
 dependencies = [

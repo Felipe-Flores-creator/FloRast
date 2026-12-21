@@ -9,6 +9,7 @@ members = [
     "crates/florast-vector",
     "crates/florast-lidar",
     "crates/florast-sr",
+    "crates/florast-ml",
     "crates/florast-py",
     "crates/florast-worker",
     "tools/florast-bench",

@@ -1,0 +1,21 @@
+[package]
+name = "florast-ml"
+description = "FloRast: GeoIA en Rust (chips, etiquetas, división espacial y aumentos; luego segmentación y detección) con memoria acotada"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+florast-core.workspace = true
+florast-vector.workspace = true
+ndarray.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+futures.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

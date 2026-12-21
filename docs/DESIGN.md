@@ -735,6 +735,124 @@ con el del prototipo (diferencia de 4·10⁻⁷).
 
 **Pendiente:** 2,5 m para las bandas de 20 m (SEN2SR publica esa tercera red), modo aislado y enmascarar nubes.
 
+## 10 duodecies. GeoIA — Fase 0: investigación y decisión (2026-12-20)
+
+Objetivo (ver `prompt_florast_geoia.md`): segmentación, detección y entrenamiento en Rust, por teselas y con memoria
+acotada, para que otros etiqueten y entrenen con sus datos; con modelos preentrenados que sirvan sin etiquetar.
+Condición: **no se corre nada pesado en el PC del usuario** (8 GB); la verificación pesada va a CI en Windows.
+Esta fase solo consultó crates.io, Hugging Face y Zenodo; **no se compiló ni se probó nada** todavía.
+
+### Frameworks (crates.io, consultado el 2026-12-20)
+
+| Crate | Versión | Licencia | Entrena | Rust puro en CPU | Observación |
+|---|---|---|---|---|---|
+| burn | 0.22.1 | MIT/Apache-2.0 | Sí (`autodiff`, `burn-train`, `burn-optim`) | Sí: `burn-ndarray` usa `ndarray ^0.17.2` (el mismo que FloRast) y `matrixmultiply`; BLAS solo como feature opcional | MSRV 1.95 = la de FloRast. `burn-store` lee safetensors y `.pt` de PyTorch. GPU opcional con `wgpu`. |
+| candle | 0.11.1 | MIT/Apache-2.0 | Parcial (autograd básico, sin bucle de entrenamiento) | Sí (`gemm`) | `candle-core` arrastra `tokenizers` y `zip`; pensado para LLM. |
+| tract-onnx | 0.23.12 | MIT/Apache-2.0 | No | Sí | Solo inferencia ONNX. |
+| ort | 2.x (rc) | MIT/Apache-2.0 | No | **No** (ONNX Runtime, C++) | Rompe la regla de "sin C". Descartado. |
+
+**Propuesta: burn 0.22.1** con `default-features = false` y solo `std`, `ndarray`, `autodiff`, `train` (sin TUI),
+`store` (safetensors). Es el único que permite entrenar en Rust puro en CPU, comparte `ndarray` con el motor y
+coincide en MSRV. `wgpu` queda como feature opcional `gpu`, apagada por defecto. **Pendiente de aprobación.**
+Riesgo conocido: burn compila lento y usa bastante RAM al compilar → en local solo `cargo check -p florast-ml`;
+la compilación completa va en CI.
+
+### Modelos preentrenados verificados
+
+- **DeepForest tree** (`weecology/deepforest-tree`, Hugging Face): licencia **MIT**, `model.safetensors` de 123 MiB.
+  Es un RetinaNet ResNet-50 FPN (torchvision) entrenado con ortofotos RGB de 10 cm de NEON (EE. UU.). Una clase:
+  "Tree". Sirve para **detectar copas sin etiquetar nada** y como punto de partida para ajustar con pinos locales.
+  Advertencia honesta: entrenado en bosques de EE. UU.; en plantaciones de pino chilenas puede fallar sin ajuste.
+- Ultralytics YOLO: AGPL-3.0 → **no se usa**.
+
+### Datasets etiquetados por terceros (para CI; el usuario no etiqueta)
+
+- **Subconjunto de NeonTreeEvaluation con delineaciones manuales** (Zenodo 15420565): CC-BY-4.0, **11 MiB**,
+  18 imágenes de 12 bosques, 592 árboles, con cajas y polígonos. Ideal para CI (detección y copas).
+  El dataset original (Zenodo 4770593, 3,6 GiB) figura como "other-open": **falta verificar** su licencia exacta.
+- **California Burned Areas** (`DarthReca/california_burned_areas`, Hugging Face): CDLA-Permissive-2.0, Sentinel-2
+  con máscaras de área quemada → caso C. **Falta** revisar su tamaño y usar solo un subconjunto pequeño.
+- Maleza (caso B): Zenodo 15229621 (CC-BY-4.0) trae solo el ortomosaico de 1,1 GiB, **sin etiquetas** visibles →
+  no sirve. Otros candidatos CC-BY-4.0: *Soybean Canopy Segmentation* (Zenodo 22233849, 267 MiB) y *CamelinaWeed*
+  (Zenodo 20148697, 64 GiB, demasiado grande). **Falta** elegir uno con etiquetas y tamaño razonable.
+
+### Diseño propuesto
+
+- **Crate nuevo `florast-ml`** con módulos:
+  - `data`: chips desde raster + GeoJSON (máscaras con `PixelShapes`, cajas desde polígonos o puntos), lectores de
+    COCO y YOLO-txt, división espacial por bloques y aumentos;
+  - `tile`: teselas con solape. En segmentación se mezclan con una ventana coseno; en detección, NMS global y
+    descarte de cajas cortadas en el borde. Orden de bloques sin efecto en el resultado;
+  - `models`: U-Net con encoder ResNet-18/34 (segmentación) y RetinaNet (detección, compatible con los pesos de
+    DeepForest);
+  - `train`: entrenamiento en streaming con la caché del motor, checkpoints reanudables, cancelación y progreso;
+  - `export`: máscara a COG, detecciones a GeoJSON y pre-etiquetas a GeoJSON para corregir en QGIS.
+- **Memoria:** el tamaño de lote y de tesela se derivan de la `Reservation`, con una estimación de activaciones
+  por modelo (calibrada en CI). Si no cabe, error claro.
+- **Python:** `florast.ml` detrás de una feature de `florast-py`, para que la wheel no crezca sin necesidad.
+  Los pesos de DeepForest (123 MiB) **no van dentro de la wheel**: se descargan una vez con verificación SHA-256.
+
+### CI propuesta (pendiente de aprobación; aún no se creó ningún archivo)
+
+`.github/workflows/geoia.yml` en un runner `windows-latest` (gratis en repos públicos, 4 vCPU, 16 GB, no es Linux):
+
+```yaml
+name: geoia
+on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.95
+        with: { components: clippy }
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p florast-ml --all-targets -- -D warnings
+      - run: cargo test -p florast-ml
+      # Más adelante: comparación contra PyTorch (DeepForest) y entrenamiento corto de humo
+      # sobre el subconjunto NEON de 11 MiB, con el pico de memoria registrado como artefacto.
+```
+
+### Decisiones del usuario (2026-12-21)
+
+1. **burn 0.22.1 aprobado** como framework. Entra en la Fase 2 (la Fase 1 no lo necesita).
+2. **Workflow de CI aprobado**: `.github/workflows/geoia.yml` (Windows, ver arriba).
+3. **Caso B (maleza): por ahora solo con datos sintéticos**, hasta encontrar un dataset abierto, etiquetado y pequeño.
+
+## 10 terdecies. GeoIA — Fase 1: datos (2026-12-21)
+
+Crate nuevo `crates/florast-ml` (sin burn todavía: la Fase 1 no lo necesita y así no se compila en el PC).
+
+- `ChipGrid`: chips cuadrados de `size` px cada `stride` px; la última fila y columna se pegan al borde, así que
+  todos los chips son del mismo tamaño y cubren el ráster entero. Orden fijo por filas.
+- `SpatialSplit`: bloques de `block` px sorteados enteros a train/val/test (SplitMix64 con semilla). Un chip va
+  a la división de su bloque solo si cabe entero en él; si cruza un borde se descarta. Así **dos chips de
+  distinta división nunca comparten un píxel**.
+- `Labels`: polígonos GeoJSON con su clase (atributo elegido; orden de clases fijo o alfabético; hasta 255). Máscara
+  `u8` con el rasterizador de `florast-vector` (regla del centro, como `gdal_rasterize`; gana el polígono que va
+  después). Cajas = píxeles del polígono recortados al chip; se descartan si queda visible menos de `min_visible`.
+- `D4`: los 8 giros/espejos, sin interpolar, aplicados igual a imagen, máscara y cajas; sorteo determinista por
+  (semilla, época, índice del chip).
+- `read_chip`: lee un chip de cualquier `BlockSource` (COG local o remoto, mosaico, stack…) reservando antes la
+  imagen `f32`, la carga y el bloque decodificado en el presupuesto del motor. Si no cabe → `OutOfMemory` sin leer.
+  Nodata → NaN.
+- `plan_dataset`: lista de chips (índice, ventana, división, si tiene etiqueta) sin leer píxeles; conserva una
+  fracción determinista de chips sin etiqueta para que el modelo vea fondo.
+
+**Pruebas (en el PC, sintéticas, 0,03 s):** 15 pruebas unitarias en verde y `cargo clippy -p florast-ml
+--all-targets -D warnings` limpio. Verifican: cobertura total de la grilla; que chips de distinta división no se
+tocan; proporciones del sorteo (±2 % en 10 000 bloques); máscara y cajas contra píxeles conocidos; cajas cortadas;
+que las cajas transformadas coinciden píxel a píxel con la máscara transformada en las 8 transformaciones; que el
+chip queda reservado mientras vive, el pico no pasa de imagen + carga + bloque, y que un chip que no cabe falla sin
+dejar memoria reservada.
+
+**No verificado todavía:** pico real (RSS) con datos reales; eso va en CI cuando haya un caso con el subconjunto NEON.
+
+**Deuda:** etiquetas de **puntos** (un árbol marcado con un punto → caja de tamaño fijo; `florast-vector::Layer`
+hoy solo lee polígonos); lectores COCO y YOLO-txt; aumentos radiométricos (brillo, contraste, ruido);
+exportar chips a disco; bindings Python (Fase 5).
+
 ## 11. Próximos pasos
 
 1. Confirmación del cierre de la Fase 5 y de la parte vectorial.
