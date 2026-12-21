@@ -6,6 +6,14 @@
 #![cfg(feature = "nn")]
 #![allow(clippy::unwrap_used)]
 
+/// Imprime y, en GitHub Actions, deja el texto como anotación pública.
+fn report(msg: &str) {
+    println!("{msg}");
+    if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+        println!("::notice title=florast-ml::{}", msg.replace('\n', " "));
+    }
+}
+
 use std::path::Path;
 
 use florast_ml::{ModelInfo, Segmenter, UNetConfig, UNetModel};
@@ -74,10 +82,10 @@ fn unet_matches_pytorch() {
             am(&got) != am(&want)
         })
         .count();
-    println!(
+    report(&format!(
         "FloRast vs PyTorch: diferencia máx {max:.3e}, media {mean:.3e}, \
          píxeles con otra clase {argmax_diff} de {}",
         se[2] * se[3]
-    );
+    ));
     assert!(max < 1e-4, "diferencia máxima {max}");
 }

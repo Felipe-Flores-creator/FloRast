@@ -7,6 +7,14 @@
 #![cfg(feature = "nn")]
 #![allow(clippy::unwrap_used)]
 
+/// Imprime y, en GitHub Actions, deja el texto como anotación pública.
+fn report(msg: &str) {
+    println!("{msg}");
+    if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+        println!("::notice title=florast-ml::{}", msg.replace('\n', " "));
+    }
+}
+
 use std::sync::Arc;
 
 use florast_core::{
@@ -114,12 +122,12 @@ fn cog_to_cog_matches_direct_read() {
         .unwrap()
         .wait()
         .unwrap();
-    println!(
+    report(&format!(
         "segmentación: {} bloques en {:?}; pico del presupuesto {:.1} MiB de 256 MiB",
         out.blocks,
         out.elapsed,
         engine.memory_budget().peak() as f64 / (1u64 << 20) as f64
-    );
+    ));
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (got, direct) = rt.block_on(async {
@@ -175,11 +183,11 @@ fn cog_to_cog_matches_direct_read() {
     assert_eq!(g, d, "el COG debe ser idéntico a la lectura directa");
     let mut hist = [0usize; 256];
     g.iter().for_each(|&v| hist[v as usize] += 1);
-    println!(
+    report(&format!(
         "clases: {:?}",
         hist.iter()
             .enumerate()
             .filter(|(_, n)| **n > 0)
             .collect::<Vec<_>>()
-    );
+    ));
 }

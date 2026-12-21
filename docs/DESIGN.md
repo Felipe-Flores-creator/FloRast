@@ -878,8 +878,40 @@ exportar chips a disco; bindings Python (Fase 5).
   Solo corren en CI (`FLORAST_ML_REF`).
 
 **Pruebas en el PC:** 21 pruebas sin burn en verde (0,23 s); `clippy -D warnings` limpio con y sin `nn`.
-**No verificado todavía:** todo lo que necesita burn compilado (la U-Net, la comparación con PyTorch, el COG de punta
-a punta) y la cota `scratch_bytes` (factor 10 por nivel, sin medir). Falta correr la CI.
+**CI (ae659e1, windows-latest, Rust 1.95, PyTorch CPU):** todo en verde, incluidas la comparación con PyTorch
+(diferencia máxima < 1e-4) y el COG de punta a punta (idéntico a la lectura directa, motor con 256 MiB). Los
+valores exactos no se pudieron leer (los logs de Actions piden sesión); desde el commit siguiente las pruebas los
+publican como anotaciones. **Sin medir:** la cota `scratch_bytes` (factor 10 por nivel).
+
+## 10 quindecies. GeoIA — Fase 3: entrenamiento de segmentación (2026-12-21, en curso)
+
+- **`train`** (feature `nn`): bucle propio con autodiff de burn (`Device::flex().autodiff()`) y Adam de
+  `burn-optim`; sin `burn-train` (trae interfaz de terminal y su propio manejo de datos). Entropía cruzada por
+  píxel con pesos por clase; píxeles `IGNORE` (255) no cuentan. Orden por época con barajado determinista
+  (semilla, época); aumentos D4 por (semilla, época, chip). Cancelación entre lotes. `on_epoch` recibe informe
+  y modelo: ahí se guardan los puntos de control (escritura a temporal + renombrar).
+- **Memoria:** `train_bytes` = 4 copias de los parámetros (pesos, gradiente, dos momentos de Adam) + 3 × la
+  memoria de inferencia por muestra del lote; se reserva en el presupuesto antes de empezar y, si no cabe, el
+  error dice el lote máximo que sí cabe (`max_batch`). **Cota no medida todavía.**
+- **`ChipSamples`**: muestras desde rásteres reales (cualquier `BlockSource`) + `Labels`, leídas chip a chip con
+  `read_chip` dentro de un presupuesto; sin dato → `IGNORE`.
+- **`Confusion` / `ClassMetrics`** (sin burn): IoU, F1, precisión, exhaustividad y exactitud.
+- **`UNetModel::save_safetensors`**: pesos con nombres de PyTorch (`BurnToPyTorchAdapter`) + metadatos FloRast.
+- **Ejemplo `train_segmenter`**: entrena con una configuración JSON, evalúa cada imagen de prueba completa
+  (segmentada por teselas a COG con `prepare_segment`) y compara con una línea base sin entrenamiento
+  (ExG + Otsu). Registra el pico del presupuesto y el RSS (muestreado por época).
+- **Caso real (prueba 04 de `FloRast_pruebas`)**: subconjunto NEON con copas a mano (Zenodo 15420565,
+  CC-BY-4.0, 11 MiB), prueba en bosques no vistos (TEAK, DSNY, BART), validación OSBS. Corre en GitHub Actions
+  de ese repositorio, que sube solo los resultados. Hallazgo al preparar los datos: en BART, BONA_005 y SERC las
+  copas se guardaron en UTM 11 (40–60° fuera de su meridiano) y en ABBY_076 en grados; se reproyectan con pyproj
+  al CRS de la imagen. **Pendiente:** medir la exactitud de `proj-core` en Transverse Mercator tan lejos del
+  meridiano central.
+
+**Pruebas en el PC:** solo `clippy` (limpio). La prueba unitaria de entrenamiento (`learns_a_trivial_rule…`) y el
+caso real corren en CI. **No verificado todavía.**
+
+**Deuda:** el punto de control guarda el modelo pero no el estado de Adam (reanudar reinicia los momentos);
+sin descenso de la tasa de aprendizaje; el RSS se muestrea por época (no es el pico exacto).
 
 ## 11. Próximos pasos
 

@@ -18,7 +18,7 @@ use std::path::Path;
 use burn::module::Module;
 use burn::nn::conv::{Conv2d, Conv2dConfig};
 use burn::nn::{BatchNorm, BatchNormConfig, PaddingConfig2d};
-use burn::store::{ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore};
+use burn::store::{BurnToPyTorchAdapter, ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore};
 use burn::tensor::activation::{relu, softmax};
 use burn::tensor::module::max_pool2d;
 use burn::tensor::ops::MaxPoolOptions;
@@ -26,6 +26,7 @@ use burn::tensor::{Device, Tensor, TensorData};
 use florast_core::{FloRastError, Result};
 use ndarray::{Array3, ArrayView3};
 
+use crate::modelfile::ModelInfo;
 use crate::segment::Segmenter;
 
 /// Forma de la U-Net.
@@ -141,8 +142,13 @@ pub struct UNetModel {
 impl UNetModel {
     /// Red con pesos iniciales aleatorios (para entrenar o probar).
     pub fn new(cfg: UNetConfig) -> Result<Self> {
+        Self::on_device(cfg, Device::flex())
+    }
+
+    /// Red con pesos aleatorios en `device` (p. ej. `Device::flex().autodiff()`
+    /// para entrenar).
+    pub fn on_device(cfg: UNetConfig, device: Device) -> Result<Self> {
         cfg.check()?;
-        let device = Device::flex();
         let enc = (0..=cfg.depth)
             .map(|l| {
                 let cin = if l == 0 {
@@ -165,14 +171,23 @@ impl UNetModel {
     }
 
     /// Carga pesos de un archivo safetensors escrito por PyTorch
-    /// (`model.state_dict()`). Falta de un solo tensor = error.
+    /// (`model.state_dict()`) o por [`UNetModel::save_safetensors`]. Falta de
+    /// un solo tensor = error.
     pub fn load_safetensors(cfg: UNetConfig, path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref();
         let mut m = Self::new(cfg)?;
+        m.load_weights(path)?;
+        Ok(m)
+    }
+
+    /// Reemplaza los pesos por los de `path` (mismo formato que
+    /// [`UNetModel::load_safetensors`]).
+    pub fn load_weights(&mut self, path: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref();
+        let cfg = self.cfg;
         let mut store = SafetensorsStore::from_file(path.to_path_buf())
             .with_from_adapter(PyTorchToBurnAdapter)
             .allow_partial(true);
-        let r = m
+        let r = self
             .net
             .load_from(&mut store)
             .map_err(|e| FloRastError::InvalidInput(format!("pesos '{}': {e}", path.display())))?;
@@ -184,7 +199,54 @@ impl UNetModel {
                 r.errors
             )));
         }
-        Ok(m)
+        Ok(())
+    }
+
+    /// Guarda los pesos (con nombres de PyTorch, que también se pueden
+    /// cargar en `tools/ml-ref/unet.py`) y los metadatos `info`.
+    pub fn save_safetensors(&self, path: impl AsRef<Path>, info: &ModelInfo) -> Result<()> {
+        let path = path.as_ref();
+        let meta = serde_json::to_string(info)
+            .map_err(|e| FloRastError::internal(format!("metadatos: {e}")))?;
+        // Se escribe a un temporal y se renombra: un corte a mitad de camino
+        // no deja un modelo roto con el nombre final.
+        let tmp = path.with_extension("safetensors.tmp");
+        let mut store = SafetensorsStore::from_file(tmp.clone())
+            .with_to_adapter(BurnToPyTorchAdapter)
+            .metadata("florast", meta);
+        self.net.valid().save_into(&mut store).map_err(|e| {
+            FloRastError::InvalidInput(format!("guardar '{}': {e}", path.display()))
+        })?;
+        std::fs::rename(&tmp, path).map_err(|e| FloRastError::io(path, e))
+    }
+
+    /// Red interna (para entrenar).
+    pub(crate) fn net(&self) -> &UNet {
+        &self.net
+    }
+
+    /// Reemplaza la red interna (tras un paso del optimizador).
+    pub(crate) fn set_net(&mut self, net: UNet) {
+        self.net = net;
+    }
+
+    /// Dispositivo de la red.
+    pub fn device(&self) -> &Device {
+        &self.device
+    }
+
+    /// Copia lista para inferir (sin autodiff ni modo entrenamiento).
+    pub fn to_inference(&self) -> UNetModel {
+        UNetModel {
+            net: self.net.valid(),
+            cfg: self.cfg,
+            device: Device::flex(),
+        }
+    }
+
+    /// Número de parámetros entrenables.
+    pub fn num_params(&self) -> usize {
+        self.net.num_params()
     }
 
     /// Forma de la red.

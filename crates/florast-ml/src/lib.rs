@@ -33,9 +33,12 @@ pub mod grid;
 #[cfg(feature = "nn")]
 pub mod job;
 pub mod labels;
+pub mod metrics;
 pub mod modelfile;
 pub mod segment;
 pub mod split;
+#[cfg(feature = "nn")]
+pub mod train;
 #[cfg(feature = "nn")]
 pub mod unet;
 
@@ -46,8 +49,14 @@ pub use grid::ChipGrid;
 #[cfg(feature = "nn")]
 pub use job::{SegmentRequest, prepare as prepare_segment};
 pub use labels::{BoxLabel, Labels};
+pub use metrics::{ClassMetrics, Confusion};
 pub use modelfile::ModelInfo;
 pub use segment::{NODATA_CLASS, SegmentOptions, SegmentOutput, Segmentation, Segmenter};
 pub use split::{SpatialSplit, Split};
+#[cfg(feature = "nn")]
+pub use train::{
+    ChipSamples, EpochReport, Sample, Samples, TrainOptions, evaluate, max_batch, train,
+    train_bytes,
+};
 #[cfg(feature = "nn")]
 pub use unet::{UNetConfig, UNetModel};
