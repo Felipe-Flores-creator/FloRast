@@ -879,9 +879,10 @@ exportar chips a disco; bindings Python (Fase 5).
 
 **Pruebas en el PC:** 21 pruebas sin burn en verde (0,23 s); `clippy -D warnings` limpio con y sin `nn`.
 **CI (ae659e1, windows-latest, Rust 1.95, PyTorch CPU):** todo en verde, incluidas la comparación con PyTorch
-(diferencia máxima < 1e-4) y el COG de punta a punta (idéntico a la lectura directa, motor con 256 MiB). Los
-valores exactos no se pudieron leer (los logs de Actions piden sesión); desde el commit siguiente las pruebas los
-publican como anotaciones. **Sin medir:** la cota `scratch_bytes` (factor 10 por nivel).
+(diferencia máxima < 1e-4) y el COG de punta a punta (idéntico a la lectura directa, motor con 256 MiB). Valores
+(CI de 3a4fbd9, leídos de las anotaciones): **diferencia máxima con PyTorch 8,9·10⁻⁸, media 1,1·10⁻⁸, 0 de 6144
+píxeles con otra clase**; COG de 200×150 en 1 bloque, 0,32 s, pico del presupuesto 12,8 MiB de 256 MiB.
+**Sin medir:** la cota `scratch_bytes` (factor 10 por nivel).
 
 ## 10 quindecies. GeoIA — Fase 3: entrenamiento de segmentación (2026-12-21, en curso)
 
@@ -904,14 +905,38 @@ publican como anotaciones. **Sin medir:** la cota `scratch_bytes` (factor 10 por
   CC-BY-4.0, 11 MiB), prueba en bosques no vistos (TEAK, DSNY, BART), validación OSBS. Corre en GitHub Actions
   de ese repositorio, que sube solo los resultados. Hallazgo al preparar los datos: en BART, BONA_005 y SERC las
   copas se guardaron en UTM 11 (40–60° fuera de su meridiano) y en ABBY_076 en grados; se reproyectan con pyproj
-  al CRS de la imagen. **Pendiente:** medir la exactitud de `proj-core` en Transverse Mercator tan lejos del
-  meridiano central.
+  al CRS de la imagen. Verificado después: `proj-core` da lo mismo que PROJ 9.5.1 en esos puntos reales (peor
+  diferencia 3·10⁻⁹ m, prueba `florast-warp/tests/utm_far.rs`), así que FloRast también los habría ubicado bien.
 
-**Pruebas en el PC:** solo `clippy` (limpio). La prueba unitaria de entrenamiento (`learns_a_trivial_rule…`) y el
-caso real corren en CI. **No verificado todavía.**
+**Pruebas en el PC:** solo `clippy` (limpio). **CI (3a4fbd9):** en verde, incluida la prueba unitaria de
+entrenamiento (la red aprende una regla simple, >95 % de exactitud, y un presupuesto de 1 KiB da `OutOfMemory`
+sin dejar memoria reservada). Caso real (prueba 04, FloRast_pruebas 330da5d): 40 épocas en 61 min
+(4 vCPU, ~91 s/época); en 3 bosques no vistos **IoU de copa 0,45 (U-Net) frente a 0,42 (ExG + Otsu)**, precisión
+0,84 vs 0,60, exhaustividad 0,50 vs 0,59; gana en BART y DSNY_002, pierde en DSNY_025, ambos fallan en TEAK
+(coníferas con sombra). Presupuesto reservado 469 MiB; el RSS muestreado al final de época (49 MiB) no capta el
+pico → falta medir el pico real.
 
 **Deuda:** el punto de control guarda el modelo pero no el estado de Adam (reanudar reinicia los momentos);
 sin descenso de la tasa de aprendizaje; el RSS se muestrea por época (no es el pico exacto).
+
+## 10 sedecies. GeoIA — Fase 4: detección (investigación, 2026-12-21)
+
+Solo lectura de cabeceras y de código público; nada compilado.
+
+- **Pesos DeepForest** (`weecology/deepforest-tree`, Hugging Face, licencia MIT; código DeepForest MIT,
+  © 2019 Ben Weinstein): `model.safetensors` sin `__metadata__`, 301 tensores F32 (cabecera de 33 216 bytes
+  leída con una petición por rango). Es la `RetinaNet` de torchvision: `model.backbone.body` (ResNet-50 con
+  BatchNorm congelado), `model.backbone.fpn` (`inner_blocks` 512/1024/2048 → 256, `layer_blocks` 3×3,
+  `extra_blocks.p6/p7` desde P5 de 256 canales) y `model.head` (4 conv 3×3 + `cls_logits` [9, 256, 3, 3] y
+  `bbox_reg` [36, 256, 3, 3]): 9 anchors por posición, 1 clase ("Tree").
+- **Código DeepForest** (`models/retinanet.py`): `RetinaNet(backbone=retinanet_resnet50_fpn(...).backbone,
+  num_classes, score_thresh, nms_thresh, detections_per_img, topk_candidates)`; no cambia `min_size`, `max_size`,
+  `image_mean`, `image_std` ni anchors → valen los de torchvision (por verificar en su código). `predict_tile`:
+  parches de 400 px, solape 0,05, unión entre parches con NMS IoU 0,15.
+- **Pendiente de verificar antes de implementar:** el escalado de entrada (¿/255?) y el orden de canales (el
+  docstring de `predict_tile` dice BGR, `predict_image` usa RGB); el redimensionado interno de torchvision
+  (`min_size=800` agranda un parche de 400 px al doble); los anchors por defecto. Plan: la referencia de CI corre
+  DeepForest real en PyTorch y se compara caja a caja con la versión en burn.
 
 ## 11. Próximos pasos
 
