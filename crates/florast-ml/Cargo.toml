@@ -10,11 +10,26 @@ rust-version.workspace = true
 [dependencies]
 florast-core.workspace = true
 florast-vector.workspace = true
+florast-io = { workspace = true, optional = true }
+serde.workspace = true
 ndarray.workspace = true
 serde_json.workspace = true
+futures.workspace = true
+# Redes neuronales (Fase 2+). Sin `rayon`: el paralelismo lo da el motor por
+# bloques, como con `laz-parallel`. Backend Flex (Rust puro; `ndarray` está
+# obsoleto en burn 0.22). Ver DESIGN §10 quattuordecies.
+burn = { version = "0.22.1", default-features = false, features = ["std", "flex", "simd", "store", "safetensors"], optional = true }
+
+[features]
+default = []
+# Modelos (U-Net, inferencia por teselas). Apagado por defecto para que los
+# datos (Fase 1) compilen sin burn.
+nn = ["dep:burn", "dep:florast-io"]
 
 [dev-dependencies]
-futures.workspace = true
+florast-io.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
 proptest.workspace = true
 
 [lints]

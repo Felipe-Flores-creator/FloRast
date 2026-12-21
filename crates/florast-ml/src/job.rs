@@ -1,0 +1,125 @@
+//! Segmentar un ráster completo a un COG: abrir la entrada, cargar el
+//! modelo (sus metadatos dicen bandas, normalización y clases), y escribir
+//! la salida por bloques con el motor.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use florast_core::{FloRastError, MapJob, Prepare, Reservation, Result};
+use florast_io::{CogOptions, CogSource, CogWriter, StoreOptions};
+use ndarray::{Array3, ArrayView3};
+
+use crate::modelfile::ModelInfo;
+use crate::segment::{SegmentOptions, SegmentOutput, Segmentation, Segmenter};
+use crate::unet::{UNetConfig, UNetModel};
+
+/// Pedido de segmentación.
+#[derive(Debug, Clone)]
+pub struct SegmentRequest {
+    /// Ráster de entrada (ruta local o URL de un COG).
+    pub input: String,
+    /// Modelo (`.safetensors` con metadatos FloRast).
+    pub model: PathBuf,
+    /// COG de salida.
+    pub output: PathBuf,
+    /// Lado de la tesela; por defecto el del modelo o 256.
+    pub tile: Option<usize>,
+    /// Solape; por defecto 1/8 de la tesela.
+    pub overlap: Option<usize>,
+    /// `true` = una banda de probabilidad por clase; `false` = la clase.
+    pub probabilities: bool,
+    /// Opciones del COG.
+    pub cog: CogOptions,
+}
+
+/// Modelo con su memoria reservada mientras dure el trabajo.
+struct Reserved {
+    model: UNetModel,
+    _memory: Reservation,
+}
+
+impl Segmenter for Reserved {
+    fn bands(&self) -> usize {
+        self.model.bands()
+    }
+    fn classes(&self) -> usize {
+        self.model.classes()
+    }
+    fn multiple(&self) -> usize {
+        self.model.multiple()
+    }
+    fn scratch_bytes(&self, tile: usize) -> u64 {
+        self.model.scratch_bytes(tile)
+    }
+    fn predict(&self, input: ArrayView3<'_, f32>) -> Result<Array3<f32>> {
+        self.model.predict(input)
+    }
+}
+
+fn same_file(a: &Path, b: &str) -> bool {
+    match (a.canonicalize(), Path::new(b).canonicalize()) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// Arma el trabajo (se llama dentro de `Engine::spawn_prepared`).
+pub fn prepare(req: &SegmentRequest, p: &mut Prepare<'_>) -> Result<MapJob> {
+    if same_file(&req.output, &req.input) {
+        return Err(FloRastError::InvalidInput(
+            "la salida es el mismo archivo que la entrada: elija otro nombre".into(),
+        ));
+    }
+    p.stage("modelo");
+    let info = ModelInfo::read(&req.model)?;
+    let weights = std::fs::metadata(&req.model)
+        .map_err(|e| FloRastError::io(&req.model, e))?
+        .len();
+    // Los pesos en memoria ocupan lo mismo que en el archivo (f32), más el
+    // doble por la copia de carga.
+    let memory =
+        p.memory_budget()
+            .try_reserve(2 * weights)
+            .ok_or_else(|| FloRastError::OutOfMemory {
+                needed: 2 * weights,
+                context: "los pesos del modelo: aumente el límite de memoria".into(),
+            })?;
+    let cfg = UNetConfig {
+        in_channels: info.in_channels,
+        classes: info.classes.len(),
+        base: info.base,
+        depth: info.depth,
+    };
+    let model = UNetModel::load_safetensors(cfg, &req.model)?;
+
+    p.stage("apertura de archivos");
+    let url = req.input.clone();
+    let src = p.block_on(async move { CogSource::open(&url, &StoreOptions::default()).await })?;
+    let tile = req.tile.or(info.tile).unwrap_or(256);
+    let overlap = req.overlap.unwrap_or((tile / 8) & !1);
+    let seg = Segmentation::new(
+        Arc::new(src),
+        Arc::new(Reserved {
+            model,
+            _memory: memory,
+        }),
+        SegmentOptions {
+            tile,
+            overlap,
+            mean: info.mean.clone(),
+            std: info.std.clone(),
+            output: if req.probabilities {
+                SegmentOutput::Probabilities
+            } else {
+                SegmentOutput::Classes
+            },
+        },
+    )?;
+    p.stage("planificación");
+    let sink = CogWriter::create(
+        &req.output,
+        florast_core::BlockSource::spec(&seg).clone(),
+        req.cog,
+    )?;
+    MapJob::copy(Arc::new(seg), Box::new(sink))
+}

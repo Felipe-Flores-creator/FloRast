@@ -12,6 +12,17 @@
 //! - [`read_chip`]: lee un chip de cualquier [`florast_core::BlockSource`]
 //!   reservando su memoria en el presupuesto del motor.
 //! - [`plan_dataset`]: la lista de chips (ventana y división) sin leer píxeles.
+//!
+//! Fase 2 (inferencia de segmentación), §10 quattuordecies:
+//!
+//! - [`Segmentation`]: fuente de bloques que segmenta cualquier ráster por
+//!   teselas con solape y ventana de Hann, con resultado idéntico para
+//!   cualquier partición en bloques; el modelo es cualquier [`Segmenter`].
+//! - `UNetModel` (feature `nn`): U-Net en burn (backend Flex, Rust puro),
+//!   que carga pesos safetensors de PyTorch.
+//! - [`ModelInfo`]: bandas, normalización y clases guardadas en el propio
+//!   archivo del modelo; `prepare_segment` (feature `nn`) segmenta un COG
+//!   entero y escribe otro COG.
 
 #![warn(missing_docs)]
 
@@ -19,12 +30,24 @@ pub mod augment;
 pub mod chip;
 pub mod dataset;
 pub mod grid;
+#[cfg(feature = "nn")]
+pub mod job;
 pub mod labels;
+pub mod modelfile;
+pub mod segment;
 pub mod split;
+#[cfg(feature = "nn")]
+pub mod unet;
 
 pub use augment::D4;
 pub use chip::{Chip, chip_bytes, read_chip};
 pub use dataset::{ChipRef, DatasetOptions, plan_dataset};
 pub use grid::ChipGrid;
+#[cfg(feature = "nn")]
+pub use job::{SegmentRequest, prepare as prepare_segment};
 pub use labels::{BoxLabel, Labels};
+pub use modelfile::ModelInfo;
+pub use segment::{NODATA_CLASS, SegmentOptions, SegmentOutput, Segmentation, Segmenter};
 pub use split::{SpatialSplit, Split};
+#[cfg(feature = "nn")]
+pub use unet::{UNetConfig, UNetModel};

@@ -1,0 +1,4 @@
+# Solo para la CI (rueda CPU de PyTorch).
+torch==2.*
+safetensors
+numpy

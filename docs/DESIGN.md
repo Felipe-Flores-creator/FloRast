@@ -853,6 +853,34 @@ dejar memoria reservada.
 hoy solo lee polígonos); lectores COCO y YOLO-txt; aumentos radiométricos (brillo, contraste, ruido);
 exportar chips a disco; bindings Python (Fase 5).
 
+## 10 quattuordecies. GeoIA — Fase 2: inferencia de segmentación (2026-12-21, en curso)
+
+- **burn 0.22.1 con backend Flex**, no `ndarray`: al leer el código de burn 0.22.1 se vio que `burn-ndarray` está
+  marcado como obsoleto ("Use burn-flex for pure-Rust CPU execution"). Flex también es Rust puro (gemm + macerator,
+  sin C; verificado con `cargo tree`). Features: `std`, `flex`, `simd`, `store`, `safetensors`; **sin `rayon`**, para
+  que el paralelismo lo controle el motor por bloques. burn va detrás de la feature `nn` de `florast-ml`
+  (apagada por defecto): los datos de la Fase 1 compilan sin burn. Comprobar que burn compila en el PC tomó
+  más de 10 minutos la primera vez → en local solo `cargo clippy`; compilar y probar con burn queda para la CI.
+- **`Segmentation`** (sin burn, cualquier `Segmenter`): teselas globales de `tile` px que empiezan `overlap/2`
+  antes del borde, ventana de Hann (seno², mínimo 1e-4), suma en orden fijo → **idéntico bit a bit para cualquier
+  partición en bloques** (prueba con bloques 37×29, 8×8, 13×5, 1×29 y 37×1, en orden normal e inverso). Sin dato
+  en todas las bandas → 255 (clases) o NaN (probabilidades); dentro de la red, sin dato → 0 tras normalizar.
+  Cada bloque declara su memoria: la ventana de entrada, los acumuladores, la salida y `scratch_bytes` del modelo.
+- **`UNetModel`** (feature `nn`): U-Net con `enc.l`/`dec.l`/`head`, BatchNorm, max-pool 2×2 y ampliación exacta por
+  repetición 2×2 (evita diferencias de interpolación entre bibliotecas). Carga `state_dict()` de PyTorch en
+  safetensors con `PyTorchToBurnAdapter`; si falta un tensor → error.
+- **`ModelInfo`**: arquitectura, bandas, media/desviación, clases, tamaño de píxel y tesela, guardados en
+  `__metadata__.florast` del propio safetensors (se lee solo la cabecera).
+- **`prepare_segment`**: COG de entrada → COG de salida con el motor; reserva 2× el tamaño de los pesos.
+- **Referencia PyTorch**: `tools/ml-ref/unet.py` (misma red, mismos nombres) y `make_ref.py` (semilla 0, BatchNorm con
+  estadísticas no triviales, entrada 3×64×96). Pruebas `tests/torch_ref.rs` (tolerancia: diferencia máxima < 1e-4) y
+  `tests/segment_cog.rs` (COG de punta a punta, idéntico a la lectura directa; imprime el pico del presupuesto).
+  Solo corren en CI (`FLORAST_ML_REF`).
+
+**Pruebas en el PC:** 21 pruebas sin burn en verde (0,23 s); `clippy -D warnings` limpio con y sin `nn`.
+**No verificado todavía:** todo lo que necesita burn compilado (la U-Net, la comparación con PyTorch, el COG de punta
+a punta) y la cota `scratch_bytes` (factor 10 por nivel, sin medir). Falta correr la CI.
+
 ## 11. Próximos pasos
 
 1. Confirmación del cierre de la Fase 5 y de la parte vectorial.
