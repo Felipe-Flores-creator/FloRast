@@ -140,6 +140,9 @@ florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos.geojson").re
 *Incendio de Penco y Concepción (Chile, enero de 2026): red entrenada con FloRast en otro incendio y aplicada
 aquí con Sentinel-2. IoU de 0,66 frente al mapa de Copernicus; un umbral de dNBR da 0,65.*
 
+Ajustar el detector con 160 fotos subió los árboles encontrados de 26 % a 62 % en 60 fotos de vuelos que no vio, pero
+8 de cada 10 cajas no calzaban con un árbol etiquetado (umbral por defecto): revíselas, o suba `score_thresh`.
+
 Los pesos de DeepForest (licencia MIT, unos 130 MB) se bajan aparte: ver la
 [guía de uso](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/GUIA_DE_USO.md). Entrenar en CPU es
 lento y con pocos datos la mejora puede ser chica. Pruebas con datos reales y sus límites:

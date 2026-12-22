@@ -1066,4 +1066,6 @@ historia); se entrenan la FPN y las cabezas con Adam, un chip por paso. Pérdida
 de clases, la capa que clasifica parte de cero. Se mide mAP, precisión y exhaustividad del modelo de partida
 (época 0) y de cada época, y se guarda solo lo que mejora. Metadatos `arch = "retinanet"`, con `min_size`.
 CI en verde (2941567): pérdida igual a torchvision (diferencia relativa máxima 2,1e-7) y pruebas de Python
-completas. **No verificado:** la memoria real y una prueba con datos reales (prueba 06, en curso).
+completas. Prueba 06 con datos reales (OAM-TCD, 160/40/60 fotos, 5 épocas, 188 min): mAP de prueba 0,10 → 0,44,
+exhaustividad 0,24 → 0,58, precisión 0,16 → 0,21. Muchas cajas de más con el umbral 0,1; la validación aún subía en la
+última época. **No verificado:** la memoria real y la precisión con umbrales más altos.

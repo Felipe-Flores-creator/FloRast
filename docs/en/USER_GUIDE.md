@@ -617,6 +617,10 @@ florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines_found.geoj
   saved and `epoch` is 0.
 - Only the part that locates and classifies is adjusted; the feature extractor stays fixed. That is why it fits on a
   CPU, but it will not suit images very different from an aerial colour photo.
+- **What to expect** (test 06 in [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas)): with 160
+  photos of 40 × 40 m and 5 epochs, on 60 photos from flights it never saw, it found 442 of 708 trees; DeepForest without
+  tuning, 183. But it also drew 1,745 boxes that match no labelled tree (998 before). Raise `score_thresh` for fewer
+  extra boxes, at the cost of missing some trees. It took 3 hours on a GitHub server, without a graphics card.
 
 ---
 

@@ -140,6 +140,9 @@ florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines.geojson").
 *Penco and Concepción wildfire (Chile, January 2026): a network trained with FloRast on another fire and applied
 here to Sentinel-2. IoU of 0.66 against the Copernicus map; a dNBR threshold gives 0.65.*
 
+Adapting the detector with 160 photos raised the trees found from 26 % to 62 % on 60 photos from flights it never saw,
+but 8 out of 10 boxes did not match a labelled tree (default threshold): review them, or raise `score_thresh`.
+
 The DeepForest weights (MIT license, about 130 MB) are downloaded separately: see the
 [user guide](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md). Training on a CPU is
 slow, and with little data the gain can be small. Tests on real data, with their limits:

@@ -615,6 +615,10 @@ florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos_detectados.g
   y `epoch` vale 0.
 - Solo se ajusta la parte que ubica y clasifica; la que extrae los rasgos queda fija. Por eso cabe en CPU, pero no
   sirve para imágenes muy distintas de una foto aérea en color.
+- **Qué esperar** (prueba 06 de [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas)): con 160 fotos
+  de 40 × 40 m y 5 épocas, en 60 fotos de vuelos que no vio, encontró 442 de 708 árboles; DeepForest sin ajustar, 183.
+  Pero también marcó 1.745 cajas que no calzan con un árbol etiquetado (antes, 998). Suba `score_thresh` si prefiere
+  menos cajas de más, aunque perderá algunos árboles. Tomó 3 horas en un servidor de GitHub, sin tarjeta gráfica.
 
 ---
 
