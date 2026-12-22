@@ -230,7 +230,10 @@ impl RetinaNetModel {
         }
         let mut store = SafetensorsStore::from_file(path.to_path_buf())
             .with_from_adapter(PyTorchToBurnAdapter)
-            .allow_partial(true);
+            .allow_partial(true)
+            // burn cortaría ante cualquier diferencia de forma; con otras
+            // clases se espera una, y los errores se revisan todos abajo.
+            .validate(!other_classes);
         for (a, b) in KEYS {
             store = store.with_key_remapping(a, b);
         }
