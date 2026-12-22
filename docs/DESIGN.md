@@ -1051,3 +1051,10 @@ frente a 25 s de PyTorch en 4 vCPU (pendiente optimizar); RSS pico 283 MiB.
 **Deuda de GeoIA:** detección 4 veces más lenta que PyTorch; entrenar detectores; operaciones de GeoIA en
 `florast-worker` (modo aislado); etiquetas COCO, YOLO y de puntos; estado de Adam en los puntos de control; caso B
 (maleza) con un dataset real y caso C (Sentinel-2).
+
+**Segmentación guiada y etiquetado asistido (2026-12-22).** Experimento en las 5 fotos de la prueba 04, sin entrenar:
+la unión de las cajas de DeepForest da IoU de copa 0,62, las elipses inscritas 0,57 y afinar por color 0,53, frente a
+0,43 de la red entrenada. En bosque cerrado (BART) la red gana (0,77 frente a 0,53). Límites: las cajas se
+recuperaron de las figuras de la prueba 05, y DeepForest se entrenó con datos NEON. De ahí sale
+`Outline::Ellipse` / `detect_trees(shape="ellipse")`: etiquetas iniciales editables en QGIS que `train_segmenter` lee
+directamente. Lo que falta para cerrar el flujo completo: entrenar o ajustar el detector con datos propios.

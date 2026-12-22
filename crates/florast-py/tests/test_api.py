@@ -237,6 +237,8 @@ class GeoIA(unittest.TestCase):
             florast.segment("x.tif", "no_existe.safetensors", "salida.tif")
 
     def test_detect_trees_is_a_job(self):
+        with self.assertRaises(ValueError):
+            florast.detect_trees("x.tif", "m.safetensors", shape="circulo")
         det = florast.detect_trees("x.tif", "no_existe.safetensors")
         self.assertTrue(det.wait(30))
         self.assertTrue(det.done)

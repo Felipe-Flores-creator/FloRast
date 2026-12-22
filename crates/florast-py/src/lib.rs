@@ -1267,10 +1267,15 @@ impl DetectJob {
 /// Por defecto el nodata del ráster se ignora, como en DeepForest (en fotos
 /// de 8 bits suele ser 255, que también es el blanco); `use_nodata=True` lo
 /// respeta.
+///
+/// `shape="ellipse"` escribe en el GeoJSON la elipse inscrita en cada caja,
+/// más parecida a una copa: se corrige en QGIS y sirve de etiquetas para
+/// `train_segmenter` con `class_property="class"`.
 #[pyfunction]
 #[pyo3(signature = (
     raster, model, output=None, *, score_thresh=0.1, nms_thresh=0.05, patch=400,
-    patch_overlap=0.05, tile_nms=0.15, use_nodata=false, label="arbol", engine=None
+    patch_overlap=0.05, tile_nms=0.15, use_nodata=false, label="arbol", shape="box",
+    engine=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn detect_trees(
@@ -1285,10 +1290,20 @@ fn detect_trees(
     tile_nms: f32,
     use_nodata: bool,
     label: &str,
+    shape: &str,
     engine: Option<&Bound<'_, Engine>>,
 ) -> PyResult<DetectJob> {
     let label = label.to_string();
     guard(|| {
+        let outline = match shape {
+            "box" => florast_ml::Outline::Box,
+            "ellipse" => florast_ml::Outline::Ellipse,
+            o => {
+                return Err(PyValueError::new_err(format!(
+                    "figura desconocida '{o}': use \"box\" o \"ellipse\""
+                )));
+            }
+        };
         let engine = match engine {
             Some(e) => Arc::clone(&e.get().inner),
             None => default_engine(py)?,
@@ -1336,11 +1351,12 @@ fn detect_trees(
                     })
                     .await?;
                 if let Some(out) = &output {
-                    let g = florast_ml::to_geojson(
+                    let g = florast_ml::to_geojson_with(
                         &det,
                         &spec.transform,
                         &spec.crs,
                         std::slice::from_ref(&label),
+                        outline,
                     );
                     std::fs::write(out, g).map_err(|e| FloRastError::io(out, e))?;
                 }

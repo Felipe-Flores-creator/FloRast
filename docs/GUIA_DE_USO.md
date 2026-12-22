@@ -516,6 +516,7 @@ cajas = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 | `score_thresh` | 0,1 | Puntaje mínimo (el de DeepForest) |
 | `patch`, `patch_overlap` | 400, 0,05 | Parches en que se recorre la foto, como `predict_tile` de DeepForest |
 | `use_nodata` | `False` | Respetar el valor sin dato del ráster (ver abajo) |
+| `shape` | `"box"` | `"ellipse"` dibuja en el GeoJSON una elipse por árbol, más parecida a una copa |
 
 - Devuelve un `DetectJob`, que se usa como `Job`: `progress()`, `cancel()`, `done`,
   `wait()` y `result()`.
@@ -538,6 +539,13 @@ directamente para `florast.segment`. Está en el repositorio, todavía no en la 
 2. Dibuje los objetos de una zona **completa**: todo lo que no tenga polígono se aprende como fondo, así que un
    árbol sin marcar le enseña a la red que eso no es un árbol. Si solo etiquetó una parte, recorte la imagen a ella.
 3. Exporte la capa como GeoJSON, en el mismo sistema de coordenadas de la imagen.
+
+**Para árboles, no parta de cero:** FloRast propone las copas y usted solo las corrige en QGIS (borrar, mover,
+agregar las que falten). Cada elipse trae el atributo `class`, que se pasa como `class_property="class"`:
+
+```python
+florast.detect_trees("orto.tif", "model.safetensors", "copas.geojson", shape="ellipse").result()
+```
 
 ```python
 t = florast.train_segmenter([("orto.tif", "copas.geojson")], "copas.safetensors",

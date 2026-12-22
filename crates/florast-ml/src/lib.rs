@@ -68,7 +68,7 @@ pub mod unet;
 pub use augment::D4;
 pub use chip::{Chip, chip_bytes, read_chip, read_chip_with};
 pub use dataset::{ChipRef, DatasetOptions, plan_dataset};
-pub use detect::{DetectOptions, Detection, match_boxes, to_geojson};
+pub use detect::{DetectOptions, Detection, Outline, match_boxes, to_geojson, to_geojson_with};
 #[cfg(feature = "nn")]
 pub use fit::{Arch, FitImage, FitOptions, FitProgress, FitReport, fit_segmenter};
 pub use grid::ChipGrid;

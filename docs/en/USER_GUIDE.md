@@ -517,6 +517,7 @@ boxes = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 | `score_thresh` | 0.1 | Minimum score (DeepForest's) |
 | `patch`, `patch_overlap` | 400, 0.05 | Patches the photo is walked in, as DeepForest's `predict_tile` |
 | `use_nodata` | `False` | Honour the raster's nodata value (see below) |
+| `shape` | `"box"` | `"ellipse"` draws one ellipse per tree in the GeoJSON, closer to a crown |
 
 - It returns a `DetectJob`, used like `Job`: `progress()`, `cancel()`, `done`, `wait()`
   and `result()`.
@@ -539,6 +540,13 @@ with `florast.segment`. It is in the repository, not yet in version 0.0.5 on PyP
 2. Draw every object in a **complete** area: anything without a polygon is learnt as background, so an
    unmarked tree teaches the network that it is not a tree. If you labelled only part, clip the image to it.
 3. Export the layer as GeoJSON, in the image's coordinate system.
+
+**For trees, do not start from scratch:** FloRast proposes the crowns and you only correct them in QGIS
+(delete, move, add the missing ones). Each ellipse has the attribute `class`, passed as `class_property="class"`:
+
+```python
+florast.detect_trees("ortho.tif", "model.safetensors", "crowns.geojson", shape="ellipse").result()
+```
 
 ```python
 t = florast.train_segmenter([("ortho.tif", "crowns.geojson")], "crowns.safetensors",

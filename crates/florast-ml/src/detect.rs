@@ -276,10 +276,35 @@ pub fn postprocess(
     Ok(keep)
 }
 
+/// Figura con que se dibuja cada detección en el GeoJSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Outline {
+    /// La caja.
+    #[default]
+    Box,
+    /// La elipse inscrita en la caja: aproxima mejor una copa de árbol y
+    /// sirve de etiqueta inicial para corregir y entrenar una segmentación.
+    Ellipse,
+}
+
+/// Lados del polígono que aproxima una elipse.
+const ELLIPSE_SIDES: usize = 32;
+
 /// GeoJSON (FeatureCollection) con un polígono por caja, en las coordenadas
 /// del ráster cuyo `transform` es el de la imagen completa. `classes` da el
 /// nombre de cada clase.
 pub fn to_geojson(d: &[Detection], transform: &Affine, crs: &Crs, classes: &[String]) -> String {
+    to_geojson_with(d, transform, crs, classes, Outline::Box)
+}
+
+/// Como [`to_geojson`], eligiendo la figura de cada detección.
+pub fn to_geojson_with(
+    d: &[Detection],
+    transform: &Affine,
+    crs: &Crs,
+    classes: &[String],
+    outline: Outline,
+) -> String {
     let t = transform.0;
     let xy = |c: f32, r: f32| {
         let (c, r) = (f64::from(c), f64::from(r));
@@ -288,13 +313,27 @@ pub fn to_geojson(d: &[Detection], transform: &Affine, crs: &Crs, classes: &[Str
     let feats: Vec<serde_json::Value> = d
         .iter()
         .map(|b| {
-            let ring = [
-                xy(b.x0, b.y0),
-                xy(b.x1, b.y0),
-                xy(b.x1, b.y1),
-                xy(b.x0, b.y1),
-                xy(b.x0, b.y0),
-            ];
+            let ring = match outline {
+                Outline::Box => vec![
+                    xy(b.x0, b.y0),
+                    xy(b.x1, b.y0),
+                    xy(b.x1, b.y1),
+                    xy(b.x0, b.y1),
+                    xy(b.x0, b.y0),
+                ],
+                Outline::Ellipse => {
+                    let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
+                    let (rx, ry) = ((b.x1 - b.x0) / 2.0, (b.y1 - b.y0) / 2.0);
+                    (0..=ELLIPSE_SIDES)
+                        .map(|i| {
+                            // El último vértice repite exactamente el primero.
+                            let a = std::f32::consts::TAU * (i % ELLIPSE_SIDES) as f32
+                                / ELLIPSE_SIDES as f32;
+                            xy(cx + rx * a.cos(), cy + ry * a.sin())
+                        })
+                        .collect()
+                }
+            };
             serde_json::json!({
                 "type": "Feature",
                 "properties": {
@@ -345,6 +384,31 @@ pub fn match_boxes(pred: &[Detection], truth: &[Detection], iou: f32) -> (usize,
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn ellipses_become_training_labels() {
+        use crate::Labels;
+        use florast_core::{DType, RasterSpec, Window};
+        let t = Affine::north_up(500.0, 900.0, 0.5, 0.5);
+        let d = [Detection {
+            x0: 10.0,
+            y0: 20.0,
+            x1: 50.0,
+            y1: 40.0,
+            score: 0.9,
+            class: 0,
+        }];
+        let s = to_geojson_with(&d, &t, &Crs::Epsg(32719), &["arbol".into()], Outline::Ellipse);
+        let layer = florast_vector::Layer::parse(&s).unwrap();
+        let spec = RasterSpec::new(64, 64, 3, DType::U8, t, Crs::Epsg(32719)).unwrap();
+        let l = Labels::new(&layer, &spec, Some("class"), None).unwrap();
+        assert_eq!(l.names(), ["arbol"]);
+        let m = l.mask(Window::new(0, 0, 64, 64));
+        // Área de la elipse de semiejes 20 y 10, y nada en las esquinas.
+        let area = m.iter().filter(|v| **v == 1).count() as f64;
+        assert!((area - std::f64::consts::PI * 200.0).abs() < 20.0, "{area}");
+        assert_eq!((m[[30, 30]], m[[21, 11]], m[[39, 49]]), (1, 0, 0));
+    }
 
     #[test]
     fn anchors_match_torchvision() {
