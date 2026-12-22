@@ -21,7 +21,8 @@ const MAX_HEADER: u64 = 16 * 1024 * 1024;
 /// Descripción de un modelo FloRast.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelInfo {
-    /// Arquitectura (`"unet"`).
+    /// Arquitectura: `"unet"` (U-Net simple, usa `base` y `depth`) o
+    /// `"resunet"` (U-Net con encoder ResNet, usa `resnet`).
     pub arch: String,
     /// Versión del formato de metadatos (hoy 1).
     pub version: u32,
@@ -29,10 +30,15 @@ pub struct ModelInfo {
     pub in_channels: usize,
     /// Nombres de las clases (la clase `k` de la salida es `classes[k]`).
     pub classes: Vec<String>,
-    /// Canales del primer nivel (U-Net).
+    /// Canales del primer nivel (U-Net simple).
+    #[serde(default)]
     pub base: usize,
-    /// Profundidad (U-Net).
+    /// Profundidad (U-Net simple).
+    #[serde(default)]
     pub depth: usize,
+    /// Encoder ResNet (18 o 34) de `"resunet"`.
+    #[serde(default)]
+    pub resnet: Option<usize>,
     /// Media de cada banda, en las unidades del ráster de entrada.
     pub mean: Vec<f32>,
     /// Desviación estándar de cada banda.
@@ -86,8 +92,11 @@ impl ModelInfo {
         if self.version != 1 {
             return Err(format!("versión de metadatos {} desconocida", self.version));
         }
-        if self.arch != "unet" {
-            return Err(format!("arquitectura '{}' no soportada", self.arch));
+        match (self.arch.as_str(), self.resnet) {
+            ("unet", _) => {}
+            ("resunet", Some(18 | 34)) => {}
+            ("resunet", r) => return Err(format!("encoder ResNet {r:?} no soportado (18 o 34)")),
+            (a, _) => return Err(format!("arquitectura '{a}' no soportada")),
         }
         if self.mean.len() != self.in_channels || self.std.len() != self.in_channels {
             return Err("debe haber una media y una desviación por banda".into());

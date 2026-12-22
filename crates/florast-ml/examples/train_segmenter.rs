@@ -1,4 +1,5 @@
-//! Entrena una U-Net de segmentación con rásteres reales y etiquetas
+//! Entrena una U-Net de segmentación (simple, o con encoder ResNet-18/34
+//! partiendo de pesos preentrenados de torchvision) con rásteres reales y etiquetas
 //! GeoJSON, la evalúa en imágenes de prueba que no vio, y la compara con una
 //! línea base sin entrenamiento (índice de verde ExG con umbral de Otsu).
 //!
@@ -14,7 +15,8 @@ use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use burn::tensor::Device;
 use florast_core::{
@@ -23,8 +25,9 @@ use florast_core::{
 };
 use florast_io::{CogOptions, CogSource, StoreOptions};
 use florast_ml::{
-    ChipGrid, ChipRef, ChipSamples, ClassMetrics, Confusion, Labels, ModelInfo, SegmentRequest,
-    Split, TrainOptions, UNetConfig, UNetModel, prepare_segment, read_chip, train, train_bytes,
+    ChipGrid, ChipRef, ChipSamples, ClassMetrics, Confusion, EpochReport, Labels, ModelInfo,
+    ResUNetConfig, ResUNetModel, SegModel, SegNet, SegmentRequest, Segmenter, Split,
+    TrainOptions, UNetConfig, UNetModel, prepare_segment, read_chip, train, train_bytes,
 };
 use florast_vector::Layer;
 use serde::{Deserialize, Serialize};
@@ -48,12 +51,30 @@ struct Config {
     epochs: usize,
     batch: usize,
     lr: f64,
+    /// `"unet"` (usa `base` y `depth`) o `"resunet"` (usa `resnet`).
+    #[serde(default = "unet")]
+    arch: String,
+    #[serde(default)]
     base: usize,
+    #[serde(default)]
     depth: usize,
+    #[serde(default)]
+    resnet: Option<usize>,
+    /// Pesos preentrenados del encoder (safetensors con prefijo `encoder.`).
+    #[serde(default)]
+    pretrained: Option<PathBuf>,
+    #[serde(default)]
+    cosine: bool,
+    #[serde(default)]
+    keep_best: bool,
     seed: u64,
     memory_mib: u64,
     /// Peso de la clase "copa" en la pérdida (fondo = 1).
     positive_weight: f32,
+}
+
+fn unet() -> String {
+    "unet".into()
 }
 
 #[derive(Serialize)]
@@ -70,7 +91,10 @@ struct Summary {
     train_images: Vec<String>,
     val_images: Vec<String>,
     test_images: Vec<String>,
+    arch: String,
+    pretrained: bool,
     params: usize,
+    best_epoch: usize,
     train_bytes_bound: u64,
     budget_peak_mib: f64,
     rss_peak_mib: f64,
@@ -83,6 +107,118 @@ struct Summary {
     test_exg: Vec<ClassMetrics>,
     test_exg_accuracy: Option<f64>,
     per_image: Vec<PerImage>,
+}
+
+/// Muestrea el RSS del proceso cada 100 ms y guarda el máximo (en KiB).
+struct RssPeak {
+    peak: Arc<AtomicU64>,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl RssPeak {
+    fn start() -> Self {
+        let peak = Arc::new(AtomicU64::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (p, st) = (Arc::clone(&peak), Arc::clone(&stop));
+        let thread = std::thread::spawn(move || {
+            while !st.load(Ordering::Relaxed) {
+                let v = rss_mib();
+                if v.is_finite() {
+                    p.fetch_max((v * 1024.0) as u64, Ordering::Relaxed);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        Self {
+            peak,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn mib(&self) -> f64 {
+        self.peak.load(Ordering::Relaxed) as f64 / 1024.0
+    }
+
+    fn finish(mut self) -> f64 {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        self.mib()
+    }
+}
+
+/// Lo que devuelve el entrenamiento: parámetros, cota de memoria, época
+/// elegida.
+struct Fit {
+    params: usize,
+    bound: u64,
+    epoch: usize,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fit<N: SegNet>(
+    mut model: SegModel<N>,
+    cfg: &Config,
+    pretrained: Option<&Path>,
+    data: &ChipSamples,
+    val: &ChipSamples,
+    budget: &Arc<MemoryBudget>,
+    info: &ModelInfo,
+    out: &Path,
+    rss: &RssPeak,
+) -> R<Fit> {
+    if let Some(p) = pretrained {
+        model.load_weights(p, Some("encoder."))?;
+        println!("encoder preentrenado cargado de {}", p.display());
+    }
+    let params = model.num_params();
+    let bound = train_bytes(params as u64, model.scratch_bytes(cfg.chip), cfg.batch);
+    let opts = TrainOptions {
+        tile: cfg.chip,
+        epochs: cfg.epochs,
+        batch: cfg.batch,
+        lr: cfg.lr,
+        seed: cfg.seed,
+        class_weights: Some(vec![1.0, cfg.positive_weight]),
+        augment: true,
+        cosine: cfg.cosine,
+        keep_best: cfg.keep_best,
+    };
+    let mut log = File::create(out.join("epocas.jsonl"))?;
+    let ckpt = out.join("modelo.safetensors");
+    let t = train(
+        model,
+        data,
+        Some(val),
+        &opts,
+        budget,
+        &CancelToken::new(),
+        |r: &EpochReport, m| {
+            println!(
+                "época {:>3}: pérdida {:.4}, IoU copa val {:?}, {:.1} s, RSS pico {:.0} MiB",
+                r.epoch,
+                r.train_loss,
+                r.val.as_ref().and_then(|v| v.get(1)).and_then(|c| c.iou),
+                r.seconds,
+                rss.mib()
+            );
+            let line = serde_json::to_string(r)
+                .map_err(|e| florast_core::FloRastError::internal(e.to_string()))?;
+            writeln!(log, "{line}")
+                .map_err(|e| florast_core::FloRastError::io("epocas.jsonl", e))?;
+            m.to_inference()
+                .save_safetensors(out.join("ultima.safetensors"), info)
+        },
+    )?;
+    t.model.save_safetensors(&ckpt, info)?;
+    Ok(Fit {
+        params,
+        bound,
+        epoch: t.epoch,
+    })
 }
 
 fn rss_mib() -> f64 {
@@ -275,65 +411,57 @@ fn main() -> R<()> {
     let (train_s, val_s) = (mk(tr)?, mk(va)?);
 
     // 4. Entrenamiento.
-    let ucfg = UNetConfig {
-        in_channels: 3,
-        classes: 2,
-        base: cfg.base,
-        depth: cfg.depth,
-    };
     let info = ModelInfo {
-        arch: "unet".into(),
+        arch: cfg.arch.clone(),
         version: 1,
         in_channels: 3,
         classes: vec!["fondo".into(), "copa".into()],
         base: cfg.base,
         depth: cfg.depth,
+        resnet: cfg.resnet,
         mean: mean.clone(),
         std: std.clone(),
         pixel_size: Some(0.1),
         tile: Some(cfg.chip),
     };
-    let model = UNetModel::on_device(ucfg, Device::flex().autodiff())?;
-    let params = model.num_params();
-    let opts = TrainOptions {
-        tile: cfg.chip,
-        epochs: cfg.epochs,
-        batch: cfg.batch,
-        lr: cfg.lr,
-        seed: cfg.seed,
-        class_weights: Some(vec![1.0, cfg.positive_weight]),
-        augment: true,
-    };
-    let mut log = File::create(out.join("epocas.jsonl"))?;
-    let mut rss_peak = rss_mib();
+    let pretrained = cfg.pretrained.as_ref().map(|p| at(p));
+    let rss = RssPeak::start();
     let t0 = Instant::now();
-    let ckpt = out.join("modelo.safetensors");
-    let (model, _) = train(
-        model,
-        &train_s,
-        Some(&val_s),
-        &opts,
-        &budget,
-        &CancelToken::new(),
-        |r, m| {
-            rss_peak = rss_peak.max(rss_mib());
-            println!(
-                "época {:>3}: pérdida {:.4}, IoU copa val {:?}, {:.1} s, RSS {:.0} MiB",
-                r.epoch,
-                r.train_loss,
-                r.val.as_ref().and_then(|v| v.get(1)).and_then(|c| c.iou),
-                r.seconds,
-                rss_peak
-            );
-            let line = serde_json::to_string(r)
-                .map_err(|e| florast_core::FloRastError::internal(e.to_string()))?;
-            writeln!(log, "{line}")
-                .map_err(|e| florast_core::FloRastError::io("epocas.jsonl", e))?;
-            m.to_inference().save_safetensors(&ckpt, &info)
-        },
-    )?;
+    let dev = Device::flex().autodiff();
+    let fitted = match (cfg.arch.as_str(), cfg.resnet) {
+        ("resunet", Some(resnet)) => {
+            let m = ResUNetModel::on_device(
+                ResUNetConfig {
+                    in_channels: 3,
+                    classes: 2,
+                    resnet,
+                },
+                dev,
+            )?;
+            fit(m, &cfg, pretrained.as_deref(), &train_s, &val_s, &budget, &info, &out, &rss)?
+        }
+        ("unet", _) => {
+            let m = UNetModel::on_device(
+                UNetConfig {
+                    in_channels: 3,
+                    classes: 2,
+                    base: cfg.base,
+                    depth: cfg.depth,
+                },
+                dev,
+            )?;
+            fit(m, &cfg, pretrained.as_deref(), &train_s, &val_s, &budget, &info, &out, &rss)?
+        }
+        (a, r) => return Err(format!("arquitectura '{a}' (resnet {r:?}) no soportada").into()),
+    };
     let train_seconds = t0.elapsed().as_secs_f64();
-    model.save_safetensors(&ckpt, &info)?;
+    let ckpt = out.join("modelo.safetensors");
+    println!(
+        "modelo elegido: época {} de {} (pico de RSS hasta ahora {:.0} MiB)",
+        fitted.epoch,
+        cfg.epochs,
+        rss.mib()
+    );
 
     // 5. Prueba: U-Net y ExG por imagen.
     // Se evalúa la imagen entera (sin chips repetidos en los bordes).
@@ -389,15 +517,21 @@ fn main() -> R<()> {
             unet: (0..2).map(|k| c_unet.class(k)).collect(),
             exg: (0..2).map(|k| c_exg.class(k)).collect(),
         });
-        rss_peak = rss_peak.max(rss_mib());
     }
+    let rss_peak = rss.finish();
     let summary = Summary {
         dataset: "NeonTreeEvaluation, subconjunto con delineaciones manuales (Zenodo 15420565, CC-BY-4.0)",
         train_images: names(Split::Train),
         val_images: names(Split::Val),
         test_images: names(Split::Test),
-        params,
-        train_bytes_bound: train_bytes(&ucfg, cfg.chip, cfg.batch),
+        arch: match cfg.resnet {
+            Some(r) if cfg.arch == "resunet" => format!("U-Net con encoder ResNet-{r}"),
+            _ => format!("U-Net simple (base {}, profundidad {})", cfg.base, cfg.depth),
+        },
+        pretrained: pretrained.is_some(),
+        params: fitted.params,
+        best_epoch: fitted.epoch,
+        train_bytes_bound: fitted.bound,
         budget_peak_mib: budget.peak() as f64 / (1u64 << 20) as f64,
         rss_peak_mib: rss_peak,
         train_seconds,
@@ -411,6 +545,18 @@ fn main() -> R<()> {
         per_image,
     };
     serde_json::to_writer_pretty(File::create(out.join("metricas.json"))?, &summary)?;
+    // Anotación visible sin iniciar sesión en GitHub.
+    if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+        println!(
+            "::notice title=train_segmenter::IoU copa U-Net {:?} vs ExG {:?}; época {}; RSS pico {:.0} MiB; presupuesto pico {:.0} MiB; {:.0} s",
+            summary.test_unet[1].iou,
+            summary.test_exg[1].iou,
+            summary.best_epoch,
+            summary.rss_peak_mib,
+            summary.budget_peak_mib,
+            summary.train_seconds
+        );
+    }
     println!(
         "PRUEBA (bosques no vistos): IoU copa U-Net {:?} vs ExG {:?}; RSS pico {:.0} MiB",
         summary.test_unet[1].iou, summary.test_exg[1].iou, summary.rss_peak_mib

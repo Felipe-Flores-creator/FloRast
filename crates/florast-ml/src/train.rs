@@ -1,4 +1,5 @@
-//! Entrenamiento (y ajuste fino) de la U-Net en Rust, en CPU.
+//! Entrenamiento (y ajuste fino) de redes de segmentación ([`SegNet`]) en
+//! Rust, en CPU.
 //!
 //! - **Datos en streaming**: las muestras se piden una por una a un
 //!   [`Samples`] (p. ej. [`ChipSamples`], que lee chips de rásteres con
@@ -10,6 +11,9 @@
 //! - **Memoria declarada**: antes de empezar se reserva en el presupuesto
 //!   la cota de [`train_bytes`] (pesos, gradientes, momentos de Adam y
 //!   activaciones del lote). Si no cabe, error con el lote máximo que sí cabe.
+//! - **Tasa de aprendizaje** constante o con decaimiento coseno.
+//! - **Mejor época**: con validación, se devuelve la red de la época con
+//!   mayor IoU medio de validación (no la última).
 //! - **Cancelación** entre lotes; **progreso** y puntos de control por
 //!   época a través de `on_epoch`.
 
@@ -34,7 +38,8 @@ use crate::labels::Labels;
 use crate::metrics::{ClassMetrics, Confusion, IGNORE};
 use crate::segment::Segmenter;
 use crate::split::mix;
-use crate::unet::{UNetConfig, UNetModel};
+use crate::model::{SegModel, SegNet};
+use crate::unet::UNetConfig;
 
 /// Una muestra: imagen normalizada `(bandas, T, T)` y máscara `(T, T)`
 /// (clase `0..k`, o `IGNORE`).
@@ -75,6 +80,22 @@ pub struct TrainOptions {
     pub class_weights: Option<Vec<f32>>,
     /// Aumentos D4 en entrenamiento.
     pub augment: bool,
+    /// Decaimiento coseno de `lr` hasta `lr / 100` en la última época.
+    pub cosine: bool,
+    /// Devolver la red de la época con mejor IoU medio de validación.
+    pub keep_best: bool,
+}
+
+/// Resultado del entrenamiento.
+#[derive(Debug)]
+pub struct Trained<N: SegNet> {
+    /// Red lista para inferir (la mejor época si `keep_best` y hay
+    /// validación; si no, la última).
+    pub model: SegModel<N>,
+    /// Informe de cada época.
+    pub reports: Vec<EpochReport>,
+    /// Época de `model` (desde 1).
+    pub epoch: usize,
 }
 
 /// Resultado de una época.
@@ -115,20 +136,27 @@ pub fn num_params(cfg: &UNetConfig) -> u64 {
     n + ch(0) * cfg.classes as u64 + cfg.classes as u64
 }
 
-/// Cota de memoria del entrenamiento con lotes de `batch` teselas de
-/// `tile × tile` (bytes): pesos, gradientes y dos momentos de Adam (4 copias
-/// de los parámetros), y por muestra las activaciones guardadas para el paso
-/// hacia atrás más sus gradientes (3 × la memoria de inferencia).
+/// Bytes fijos del entrenamiento de una red de `params` parámetros: pesos,
+/// gradientes, dos momentos de Adam y la copia de la mejor época (5 copias),
+/// más 1 de margen para las estadísticas de BatchNorm.
+fn fixed_bytes(params: u64) -> u64 {
+    4 * 6 * params
+}
+
+/// Cota de memoria del entrenamiento (bytes) de una red de `params`
+/// parámetros cuya inferencia de una tesela usa `scratch` bytes, con lotes de
+/// `batch`: [`fixed_bytes`] más, por muestra, las activaciones guardadas para
+/// el paso hacia atrás y sus gradientes (3 × la memoria de inferencia).
 ///
 /// Cota **no medida todavía** (se mide en CI).
-pub fn train_bytes(cfg: &UNetConfig, tile: usize, batch: usize) -> u64 {
-    4 * 4 * num_params(cfg) + 3 * batch as u64 * cfg.scratch_bytes(tile)
+pub fn train_bytes(params: u64, scratch: u64, batch: usize) -> u64 {
+    fixed_bytes(params) + 3 * batch as u64 * scratch
 }
 
 /// Lote más grande que cabe en `budget` bytes (0 si ni uno cabe).
-pub fn max_batch(cfg: &UNetConfig, tile: usize, budget: u64) -> usize {
-    let fixed = 4 * 4 * num_params(cfg);
-    let per = 3 * cfg.scratch_bytes(tile);
+pub fn max_batch(params: u64, scratch: u64, budget: u64) -> usize {
+    let fixed = fixed_bytes(params);
+    let per = 3 * scratch;
     if budget <= fixed || per == 0 {
         return 0;
     }
@@ -147,7 +175,7 @@ fn order(n: usize, seed: u64, epoch: u64) -> Vec<usize> {
 }
 
 /// Evalúa `model` sobre `data` (sin aumentos).
-pub fn evaluate(model: &UNetModel, data: &dyn Samples, cancel: &CancelToken) -> Result<Confusion> {
+pub fn evaluate(model: &dyn Segmenter, data: &dyn Samples, cancel: &CancelToken) -> Result<Confusion> {
     let k = model.classes();
     let mut c = Confusion::new(k);
     for i in 0..data.len() {
@@ -171,23 +199,22 @@ pub fn evaluate(model: &UNetModel, data: &dyn Samples, cancel: &CancelToken) -> 
 }
 
 /// Entrena `model` (nuevo o con pesos cargados, en un dispositivo con
-/// autodiff) y devuelve la red lista para inferir.
+/// autodiff) y devuelve la red lista para inferir ([`Trained`]).
 ///
 /// `budget` es el presupuesto del motor: se reserva [`train_bytes`] durante
 /// todo el entrenamiento. `on_epoch` recibe el informe y el modelo de cada
 /// época (para guardar puntos de control o cortar antes); si devuelve error,
 /// se detiene.
-pub fn train(
-    model: UNetModel,
+pub fn train<N: SegNet>(
+    model: SegModel<N>,
     data: &dyn Samples,
     val: Option<&dyn Samples>,
     opts: &TrainOptions,
     budget: &Arc<MemoryBudget>,
     cancel: &CancelToken,
-    mut on_epoch: impl FnMut(&EpochReport, &UNetModel) -> Result<()>,
-) -> Result<(UNetModel, Vec<EpochReport>)> {
-    let cfg = model.config();
-    let (k, tile) = (cfg.classes, opts.tile);
+    mut on_epoch: impl FnMut(&EpochReport, &SegModel<N>) -> Result<()>,
+) -> Result<Trained<N>> {
+    let (k, b, tile) = (model.classes(), model.bands(), opts.tile);
     if opts.batch == 0 || opts.epochs == 0 || data.is_empty() {
         return Err(FloRastError::InvalidInput(
             "se necesitan lote ≥ 1, épocas ≥ 1 y al menos una muestra".into(),
@@ -195,8 +222,14 @@ pub fn train(
     }
     if !model.device().is_autodiff() {
         return Err(FloRastError::InvalidInput(
-            "el modelo debe estar en un dispositivo con autodiff (UNetModel::on_device)".into(),
+            "el modelo debe estar en un dispositivo con autodiff (SegModel::on_device)".into(),
         ));
+    }
+    if tile == 0 || !tile.is_multiple_of(model.multiple()) {
+        return Err(FloRastError::InvalidInput(format!(
+            "tesela de {tile}: debe ser múltiplo de {}",
+            model.multiple()
+        )));
     }
     let weights = match &opts.class_weights {
         Some(w) if w.len() == k && w.iter().all(|v| v.is_finite() && *v >= 0.0) => w.clone(),
@@ -208,7 +241,8 @@ pub fn train(
         }
         None => vec![1.0; k],
     };
-    let need = train_bytes(&cfg, tile, opts.batch);
+    let (params, scratch) = (model.num_params() as u64, model.scratch_bytes(tile));
+    let need = train_bytes(params, scratch, opts.batch);
     budget.check_fits(need, "el entrenamiento")?;
     let _memory: Reservation =
         budget
@@ -218,7 +252,7 @@ pub fn train(
                 context: format!(
                     "el entrenamiento con lotes de {} (cabe un lote de hasta {})",
                     opts.batch,
-                    max_batch(&cfg, tile, budget.limit().saturating_sub(budget.used()))
+                    max_batch(params, scratch, budget.limit().saturating_sub(budget.used()))
                 ),
             })?;
 
@@ -226,8 +260,16 @@ pub fn train(
     let mut model = model;
     let mut optim = AdamConfig::new().init();
     let mut reports = Vec::with_capacity(opts.epochs);
+    let mut best: Option<(f64, usize, SegModel<N>)> = None;
     for epoch in 1..=opts.epochs {
         let t0 = Instant::now();
+        let lr = if opts.cosine && opts.epochs > 1 {
+            let t = (epoch - 1) as f64 / (opts.epochs - 1) as f64;
+            let min = opts.lr / 100.0;
+            min + 0.5 * (opts.lr - min) * (1.0 + (std::f64::consts::PI * t).cos())
+        } else {
+            opts.lr
+        };
         let idx = order(data.len(), opts.seed, epoch as u64);
         let (mut loss_sum, mut batches) = (0f64, 0usize);
         for chunk in idx.chunks(opts.batch) {
@@ -236,7 +278,7 @@ pub fn train(
                 .iter()
                 .map(|&i| data.get(i, epoch as u64, opts.augment))
                 .collect::<Result<Vec<_>>>()?;
-            let (x, y, valid) = batch_tensors(&samples, &cfg, tile, &weights, &device)?;
+            let (x, y, valid) = batch_tensors(&samples, b, k, tile, &weights, &device)?;
             if valid == 0.0 {
                 continue;
             }
@@ -256,14 +298,17 @@ pub fn train(
                 )));
             }
             let grads = GradientsParams::from_grads(loss.backward(), model.net());
-            let net = optim.step(opts.lr, model.net().clone(), grads);
+            let net = optim.step(lr, model.net().clone(), grads);
             model.set_net(net);
             loss_sum += f64::from(value);
             batches += 1;
         }
+        let mut current = None;
         let (val_m, miou, acc) = match val {
             Some(v) if !v.is_empty() => {
-                let c = evaluate(&model.to_inference(), v, cancel)?;
+                let inf = model.to_inference();
+                let c = evaluate(&inf, v, cancel)?;
+                current = Some(inf);
                 (
                     Some((0..k).map(|j| c.class(j)).collect()),
                     c.mean_iou(),
@@ -285,21 +330,36 @@ pub fn train(
             seconds: t0.elapsed().as_secs_f64(),
         };
         on_epoch(&r, &model)?;
+        if opts.keep_best
+            && let (Some(score), Some(inf)) = (miou, current)
+            && best.as_ref().is_none_or(|(s, _, _)| score > *s)
+        {
+            best = Some((score, epoch, inf));
+        }
         reports.push(r);
     }
-    Ok((model.to_inference(), reports))
+    let (model, epoch) = match best {
+        Some((_, e, m)) => (m, e),
+        None => (model.to_inference(), opts.epochs),
+    };
+    Ok(Trained {
+        model,
+        reports,
+        epoch,
+    })
 }
 
 /// Tensores de un lote: imágenes `[n, b, T, T]`, objetivo one-hot ponderado
 /// `[n, k, T, T]` (ceros donde se ignora) y el peso total (normalizador).
 fn batch_tensors(
     samples: &[Sample],
-    cfg: &UNetConfig,
+    b: usize,
+    k: usize,
     tile: usize,
     weights: &[f32],
     device: &Device,
 ) -> Result<(Tensor<4>, Tensor<4>, f32)> {
-    let (n, b, k) = (samples.len(), cfg.in_channels, cfg.classes);
+    let n = samples.len();
     let px = tile * tile;
     let mut x = Vec::with_capacity(n * b * px);
     let mut y = vec![0f32; n * k * px];
@@ -438,7 +498,7 @@ impl Samples for ChipSamples {
 
 /// Guarda `model` en `path` con sus metadatos (atajo para los puntos de
 /// control de `on_epoch`).
-pub fn checkpoint(model: &UNetModel, path: &Path, info: &crate::ModelInfo) -> Result<()> {
+pub fn checkpoint<N: SegNet>(model: &SegModel<N>, path: &Path, info: &crate::ModelInfo) -> Result<()> {
     model.save_safetensors(path, info)
 }
 
@@ -446,6 +506,7 @@ pub fn checkpoint(model: &UNetModel, path: &Path, info: &crate::ModelInfo) -> Re
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use crate::unet::UNetModel;
 
     #[test]
     fn param_count_matches_burn() {
@@ -513,10 +574,12 @@ mod tests {
             seed: 0,
             class_weights: None,
             augment: false,
+            cosine: true,
+            keep_best: true,
         };
         let budget = MemoryBudget::new(64 << 20);
         let cancel = CancelToken::new();
-        let (m, rep) = train(
+        let t = train(
             model,
             &Toy,
             Some(&Toy as &dyn Samples),
@@ -526,7 +589,10 @@ mod tests {
             |_, _| Ok(()),
         )
         .unwrap();
+        let (m, rep) = (t.model, t.reports);
         assert_eq!(budget.used(), 0);
+        let best = rep.iter().filter_map(|r| r.val_mean_iou).fold(0.0, f64::max);
+        assert_eq!(rep[t.epoch - 1].val_mean_iou, Some(best));
         let last = rep.last().unwrap();
         assert!(last.train_loss < rep[0].train_loss);
         assert!(last.val_accuracy.unwrap() > 0.95, "{last:?}");

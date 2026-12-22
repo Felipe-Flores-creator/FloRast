@@ -958,3 +958,41 @@ Solo lectura de cabeceras y de código público; nada compilado.
 - Migración de complementos a QGIS 4 / Qt6: https://plugins.qgis.org/docs/migrate-qgis4
 - Earth Search (Element 84): https://github.com/Element84/earth-search — API viva consultada: https://earth-search.aws.element84.com/v1
 - Metadatos de crates: API de crates.io (`/api/v1/crates/<nombre>`), consultada el 2026-12-12; código fuente de `async-tiff` 0.4.0 y `proj-core` 0.13.1 inspeccionado.
+
+### 10 septdecies. GeoIA: segmentación v2 y detección (fase 4)
+
+**Segmentación v2.** `SegModel<N: SegNet>` (`model.rs`) separa la red de su
+carga/guardado/inferencia/entrenamiento; `UNet` y `ResUNet` la implementan.
+`ResUNet` (`resunet.rs`) es una U-Net con encoder `ResNet<BasicBlock>` 18/34
+(`resnet.rs`, nombres de torchvision salvo `downsample.0/1` →
+`downsample.conv/bn`, traducidos por expresión regular al cargar y guardar), y
+carga el encoder preentrenado de torchvision (BSD-3-Clause) con
+`load_weights(ruta, Some("encoder."))`. `train` es genérico, admite
+decaimiento coseno y devuelve la red de la mejor época de validación
+(`Trained { model, reports, epoch }`); la cota de memoria pasa a
+`train_bytes(params, scratch, batch)` con 6 copias de los parámetros (pesos,
+gradiente, 2 momentos de Adam, copia de la mejor, margen de BatchNorm). El
+ejemplo `train_segmenter` mide el pico de RSS con un hilo que muestrea cada
+100 ms (la v1 lo medía solo al final de cada época). CI: `ResUNet` comparada
+con la misma red en PyTorch/torchvision (`resunet_matches_pytorch`). Prueba
+04 v2: ResNet-18 preentrenada, 25 épocas, lr 5e-4 coseno. **Resultados
+pendientes.**
+
+**Detección (fase 4).** `detect.rs` (Rust puro, sin `nn`): anclas
+(`AnchorGenerator` de torchvision: tamaños `(x, ⌊x·2^⅓⌋, ⌊x·2^⅔⌋)`,
+proporciones 0,5/1/2, redondeo al par), `decode` (`BoxCoder` 1,1,1,1, recorte
+`ln(1000/16)`), NMS, bilineal `align_corners=False`, `postprocess`
+(umbral → top-k por nivel → recorte → NMS → 300) y GeoJSON en coordenadas del
+mapa. `retinanet.rs` (`nn`): ResNet-50 + FPN (P3–P7, P6 desde P5) + cabezas,
+con los nombres de torchvision; carga los pesos de DeepForest
+(`weecology/deepforest-tree`, MIT) quitando `model.` y el `.0.` de
+`Conv2dNormActivation`. Preprocesado de torchvision: `/255`, ImageNet,
+redimensionado del lado menor a 800 (máx. 1333), relleno a 32.
+`detect_raster` recorre parches de 400 con 5 % de solape (como
+`predict_tile`), reserva memoria por parche y une con NMS 0,15. Valores por
+defecto de DeepForest (umbral 0,1, NMS 0,05) **sin verificar**: la prueba 05
+los lee del paquete real. CI: `retinanet_matches_torchvision` compara
+preprocesado, salidas crudas de los 5 niveles y anclas con torchvision (pesos
+aleatorios). Prueba 05 (FloRast_pruebas): FloRast frente al DeepForest de
+Python con los mismos pesos y fotos NEON, y ambos frente a la verdad (IoU ≥
+0,4). **Resultados pendientes.** Cota de memoria `scratch_bytes` sin medir.

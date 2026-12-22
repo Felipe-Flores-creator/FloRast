@@ -1,0 +1,420 @@
+//! Detección de objetos con cajas: la geometría de RetinaNet tal como la hace
+//! torchvision (y por lo tanto DeepForest), en Rust puro y sin red neuronal.
+//!
+//! - [`base_anchors`] / [`grid_anchors`]: las 9 anclas por posición (3 tamaños
+//!   × 3 proporciones) de `torchvision.models.detection.anchor_utils`.
+//! - [`decode`]: `BoxCoder.decode_single` con pesos (1, 1, 1, 1).
+//! - [`nms`]: supresión de no máximos (`torchvision.ops.nms`).
+//! - [`resize_bilinear`]: `F.interpolate(mode="bilinear", align_corners=False)`.
+//! - [`postprocess`]: umbral, top-k por nivel, NMS y límite de detecciones
+//!   (`RetinaNet.postprocess_detections`).
+//! - [`to_geojson`]: las cajas en coordenadas del mapa.
+//!
+//! La red (feature `nn`) está en `retinanet.rs`.
+
+use florast_core::{Affine, Crs, FloRastError, Result};
+use ndarray::{Array3, ArrayView3};
+use serde::Serialize;
+
+/// Una caja detectada, en píxeles de la imagen (`x` columna, `y` fila; `x1`,
+/// `y1` excluyentes como en torchvision).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Detection {
+    /// Borde izquierdo.
+    pub x0: f32,
+    /// Borde superior.
+    pub y0: f32,
+    /// Borde derecho.
+    pub x1: f32,
+    /// Borde inferior.
+    pub y1: f32,
+    /// Puntaje (0 a 1).
+    pub score: f32,
+    /// Clase (0 = la primera clase del modelo).
+    pub class: usize,
+}
+
+impl Detection {
+    fn area(&self) -> f32 {
+        (self.x1 - self.x0) * (self.y1 - self.y0)
+    }
+
+    /// Intersección sobre unión con `o`.
+    pub fn iou(&self, o: &Detection) -> f32 {
+        let w = (self.x1.min(o.x1) - self.x0.max(o.x0)).max(0.0);
+        let h = (self.y1.min(o.y1) - self.y0.max(o.y0)).max(0.0);
+        let inter = w * h;
+        let union = self.area() + o.area() - inter;
+        if union > 0.0 { inter / union } else { 0.0 }
+    }
+}
+
+/// Opciones de detección. Los valores por defecto son los de DeepForest
+/// (`score_thresh` 0,1, `nms_thresh` 0,05, parches de 400 con 5 % de
+/// solape y NMS entre parches 0,15) y los de torchvision (`min_size` 800,
+/// `max_size` 1333, top-k 1000, 300 detecciones).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DetectOptions {
+    /// Puntaje mínimo.
+    pub score_thresh: f32,
+    /// IoU de la NMS dentro de un parche.
+    pub nms_thresh: f32,
+    /// Candidatos por nivel antes de la NMS.
+    pub topk: usize,
+    /// Detecciones máximas por parche.
+    pub max_detections: usize,
+    /// Lado menor tras el redimensionado.
+    pub min_size: usize,
+    /// Lado mayor máximo tras el redimensionado.
+    pub max_size: usize,
+    /// Lado del parche al recorrer un ráster grande.
+    pub patch: usize,
+    /// Solape entre parches (fracción).
+    pub patch_overlap: f32,
+    /// IoU de la NMS entre parches.
+    pub tile_nms: f32,
+    /// Valor que se divide a cada banda antes de normalizar (255 para 8 bits).
+    pub scale: f32,
+}
+
+impl Default for DetectOptions {
+    fn default() -> Self {
+        Self {
+            score_thresh: 0.1,
+            nms_thresh: 0.05,
+            topk: 1000,
+            max_detections: 300,
+            min_size: 800,
+            max_size: 1333,
+            patch: 400,
+            patch_overlap: 0.05,
+            tile_nms: 0.15,
+            scale: 255.0,
+        }
+    }
+}
+
+/// Tamaños de ancla por nivel (P3..P7): `(x, ⌊x·2^⅓⌋, ⌊x·2^⅔⌋)`.
+pub fn anchor_sizes() -> [[f32; 3]; 5] {
+    [32u32, 64, 128, 256, 512].map(|x| {
+        let f = |e: f64| (f64::from(x) * 2f64.powf(e)) as u32 as f32;
+        [x as f32, f(1.0 / 3.0), f(2.0 / 3.0)]
+    })
+}
+
+/// Proporciones (alto/ancho) de las anclas.
+pub const ASPECT_RATIOS: [f32; 3] = [0.5, 1.0, 2.0];
+
+/// Anclas centradas en el origen para un nivel, en el orden de torchvision
+/// (proporción por fuera, tamaño por dentro), redondeadas (empate al par).
+pub fn base_anchors(sizes: &[f32; 3]) -> Vec<[f32; 4]> {
+    let mut v = Vec::with_capacity(9);
+    for ar in ASPECT_RATIOS {
+        let h = ar.sqrt();
+        let w = 1.0 / h;
+        for s in sizes {
+            let (ws, hs) = (w * s, h * s);
+            v.push([-ws, -hs, ws, hs].map(|c| (c / 2.0).round_ties_even()));
+        }
+    }
+    v
+}
+
+/// Anclas de un mapa de `gh × gw` con paso `(sh, sw)`: filas por fuera,
+/// columnas y luego anclas por dentro (el orden de la salida de la red).
+pub fn grid_anchors(base: &[[f32; 4]], gh: usize, gw: usize, sh: usize, sw: usize) -> Vec<[f32; 4]> {
+    let mut v = Vec::with_capacity(gh * gw * base.len());
+    for r in 0..gh {
+        for c in 0..gw {
+            let (x, y) = ((c * sw) as f32, (r * sh) as f32);
+            for a in base {
+                v.push([x + a[0], y + a[1], x + a[2], y + a[3]]);
+            }
+        }
+    }
+    v
+}
+
+/// Límite de `dw`, `dh` (`ln(1000/16)`).
+const BBOX_CLIP: f32 = 4.135_166_6;
+
+/// Caja a partir de un ancla y la regresión `(dx, dy, dw, dh)`.
+pub fn decode(anchor: [f32; 4], rel: [f32; 4]) -> [f32; 4] {
+    let w = anchor[2] - anchor[0];
+    let h = anchor[3] - anchor[1];
+    let cx = anchor[0] + 0.5 * w;
+    let cy = anchor[1] + 0.5 * h;
+    let pcx = rel[0] * w + cx;
+    let pcy = rel[1] * h + cy;
+    let pw = rel[2].min(BBOX_CLIP).exp() * w;
+    let ph = rel[3].min(BBOX_CLIP).exp() * h;
+    [pcx - 0.5 * pw, pcy - 0.5 * ph, pcx + 0.5 * pw, pcy + 0.5 * ph]
+}
+
+/// Supresión de no máximos por clase: de mayor a menor puntaje (empates en
+/// el orden de entrada), descarta las cajas con IoU `> thresh` con una ya
+/// aceptada de la misma clase.
+pub fn nms(mut d: Vec<Detection>, thresh: f32) -> Vec<Detection> {
+    d.sort_by(|a, b| b.score.total_cmp(&a.score));
+    let mut keep: Vec<Detection> = Vec::with_capacity(d.len());
+    for x in d {
+        if keep
+            .iter()
+            .all(|k| k.class != x.class || k.iou(&x) <= thresh)
+        {
+            keep.push(x);
+        }
+    }
+    keep
+}
+
+/// Lado de salida y escala del redimensionado de torchvision
+/// (`GeneralizedRCNNTransform`): el lado menor pasa a `min_size` salvo que
+/// el mayor supere `max_size`.
+pub fn resize_shape(h: usize, w: usize, min_size: usize, max_size: usize) -> (usize, usize) {
+    // En f64, como los `float` de Python de torchvision.
+    let (lo, hi) = (h.min(w) as f64, h.max(w) as f64);
+    let s = (min_size as f64 / lo).min(max_size as f64 / hi);
+    ((h as f64 * s).floor() as usize, (w as f64 * s).floor() as usize)
+}
+
+/// Bilineal con `align_corners=False` (la convención de PyTorch: el centro
+/// del píxel `d` de salida cae en `(d + ½)·(in/out) − ½`, recortado a 0).
+pub fn resize_bilinear(img: ArrayView3<'_, f32>, oh: usize, ow: usize) -> Array3<f32> {
+    let (b, h, w) = img.dim();
+    let idx = |n_in: usize, n_out: usize, d: usize| {
+        let s = n_in as f32 / n_out as f32;
+        let src = ((d as f32 + 0.5) * s - 0.5).max(0.0);
+        let i0 = (src as usize).min(n_in - 1);
+        let i1 = if i0 + 1 < n_in { i0 + 1 } else { i0 };
+        (i0, i1, src - i0 as f32)
+    };
+    let rows: Vec<_> = (0..oh).map(|r| idx(h, oh, r)).collect();
+    let cols: Vec<_> = (0..ow).map(|c| idx(w, ow, c)).collect();
+    let mut out = Array3::<f32>::zeros((b, oh, ow));
+    for k in 0..b {
+        for (r, &(r0, r1, lr)) in rows.iter().enumerate() {
+            for (c, &(c0, c1, lc)) in cols.iter().enumerate() {
+                let top = (1.0 - lc) * img[[k, r0, c0]] + lc * img[[k, r0, c1]];
+                let bot = (1.0 - lc) * img[[k, r1, c0]] + lc * img[[k, r1, c1]];
+                out[[k, r, c]] = (1.0 - lr) * top + lr * bot;
+            }
+        }
+    }
+    out
+}
+
+/// Salida cruda de un nivel de la red: puntajes antes de la sigmoide
+/// `(h·w·anclas, clases)` y regresiones `(h·w·anclas, 4)`, en filas.
+#[derive(Debug, Clone)]
+pub struct LevelOutput {
+    /// Logits de clase.
+    pub logits: Vec<f32>,
+    /// Regresiones de caja.
+    pub regression: Vec<f32>,
+    /// Alto del mapa.
+    pub h: usize,
+    /// Ancho del mapa.
+    pub w: usize,
+}
+
+/// Detecciones de una imagen redimensionada (`ih × iw`, rellenada a
+/// `ph × pw`) a partir de la salida cruda de los 5 niveles.
+pub fn postprocess(
+    levels: &[LevelOutput],
+    classes: usize,
+    image: (usize, usize),
+    padded: (usize, usize),
+    opts: &DetectOptions,
+) -> Result<Vec<Detection>> {
+    let sizes = anchor_sizes();
+    if levels.len() != sizes.len() || classes == 0 {
+        return Err(FloRastError::internal(format!(
+            "{} niveles de salida (se esperaban {})",
+            levels.len(),
+            sizes.len()
+        )));
+    }
+    let mut all = Vec::new();
+    for (lv, sz) in levels.iter().zip(&sizes) {
+        let base = base_anchors(sz);
+        let (sh, sw) = (padded.0 / lv.h.max(1), padded.1 / lv.w.max(1));
+        let anchors = grid_anchors(&base, lv.h, lv.w, sh, sw);
+        if lv.logits.len() != anchors.len() * classes || lv.regression.len() != anchors.len() * 4 {
+            return Err(FloRastError::internal("salida de la red con forma inesperada"));
+        }
+        let mut cand: Vec<(f32, usize)> = lv
+            .logits
+            .iter()
+            .enumerate()
+            .map(|(i, &l)| (1.0 / (1.0 + (-l).exp()), i))
+            .filter(|(s, _)| *s > opts.score_thresh)
+            .collect();
+        cand.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        cand.truncate(opts.topk);
+        for (score, i) in cand {
+            let a = i / classes;
+            let rel = [0, 1, 2, 3].map(|j| lv.regression[a * 4 + j]);
+            let b = decode(anchors[a], rel);
+            all.push(Detection {
+                x0: b[0].clamp(0.0, image.1 as f32),
+                y0: b[1].clamp(0.0, image.0 as f32),
+                x1: b[2].clamp(0.0, image.1 as f32),
+                y1: b[3].clamp(0.0, image.0 as f32),
+                score,
+                class: i % classes,
+            });
+        }
+    }
+    let mut keep = nms(all, opts.nms_thresh);
+    keep.truncate(opts.max_detections);
+    Ok(keep)
+}
+
+/// GeoJSON (FeatureCollection) con un polígono por caja, en las coordenadas
+/// del ráster cuyo `transform` es el de la imagen completa. `classes` da el
+/// nombre de cada clase.
+pub fn to_geojson(d: &[Detection], transform: &Affine, crs: &Crs, classes: &[String]) -> String {
+    let t = transform.0;
+    let xy = |c: f32, r: f32| {
+        let (c, r) = (f64::from(c), f64::from(r));
+        [t[0] + c * t[1] + r * t[2], t[3] + c * t[4] + r * t[5]]
+    };
+    let feats: Vec<serde_json::Value> = d
+        .iter()
+        .map(|b| {
+            let ring = [
+                xy(b.x0, b.y0),
+                xy(b.x1, b.y0),
+                xy(b.x1, b.y1),
+                xy(b.x0, b.y1),
+                xy(b.x0, b.y0),
+            ];
+            serde_json::json!({
+                "type": "Feature",
+                "properties": {
+                    "score": b.score,
+                    "class": classes.get(b.class).cloned().unwrap_or_else(|| b.class.to_string()),
+                },
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+            })
+        })
+        .collect();
+    let mut fc = serde_json::json!({"type": "FeatureCollection", "features": feats});
+    if let Crs::Epsg(code) = crs
+        && let Some(o) = fc.as_object_mut()
+    {
+        o.insert(
+            "crs".into(),
+            serde_json::json!({"type": "name", "properties": {"name": format!("urn:ogc:def:crs:EPSG::{code}")}}),
+        );
+    }
+    fc.to_string()
+}
+
+/// Precisión y exhaustividad de `pred` frente a `truth` con emparejamiento
+/// voraz uno a uno por puntaje (IoU ≥ `iou`), como en la evaluación de
+/// DeepForest (que usa 0,4).
+pub fn match_boxes(pred: &[Detection], truth: &[Detection], iou: f32) -> (usize, usize, usize) {
+    let mut p: Vec<&Detection> = pred.iter().collect();
+    p.sort_by(|a, b| b.score.total_cmp(&a.score));
+    let mut used = vec![false; truth.len()];
+    let mut tp = 0;
+    for d in p {
+        let best = truth
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !used[*i])
+            .map(|(i, t)| (i, d.iou(t)))
+            .filter(|(_, v)| *v >= iou)
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((i, _)) = best {
+            used[i] = true;
+            tp += 1;
+        }
+    }
+    (tp, pred.len() - tp, truth.len() - tp)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn anchors_match_torchvision() {
+        // Fórmula de torchvision `AnchorGenerator.generate_anchors`, calculada
+        // a mano; la comparación de punta a punta con torchvision está en CI.
+        let sizes = anchor_sizes();
+        assert_eq!(sizes[0], [32.0, 40.0, 50.0]);
+        assert_eq!(sizes[4], [512.0, 645.0, 812.0]);
+        let b = base_anchors(&sizes[0]);
+        assert_eq!(b[0], [-23.0, -11.0, 23.0, 11.0]);
+        assert_eq!(b[1], [-28.0, -14.0, 28.0, 14.0]);
+        assert_eq!(b[2], [-35.0, -18.0, 35.0, 18.0]);
+        assert_eq!(b[3], [-16.0, -16.0, 16.0, 16.0]);
+        assert_eq!(b[4], [-20.0, -20.0, 20.0, 20.0]);
+        assert_eq!(b[5], [-25.0, -25.0, 25.0, 25.0]);
+        assert_eq!(b[6], [-11.0, -23.0, 11.0, 23.0]);
+        let g = grid_anchors(&b, 2, 3, 8, 8);
+        assert_eq!(g.len(), 2 * 3 * 9);
+        // Fila 1, columna 2, ancla 3: desplazada (16, 8).
+        assert_eq!(g[(3 + 2) * 9 + 3], [0.0, -8.0, 32.0, 24.0]);
+    }
+
+    #[test]
+    fn decode_identity_and_nms() {
+        let a = [10.0, 20.0, 30.0, 60.0];
+        assert_eq!(decode(a, [0.0; 4]), a);
+        let d = decode(a, [0.5, 0.0, 0.0, 100.0]);
+        assert_eq!(d[0], 20.0);
+        assert!((d[3] - d[1] - 40.0 * 1000.0 / 16.0).abs() < 1.0);
+        let bx = |x0, score, class| Detection {
+            x0,
+            y0: 0.0,
+            x1: x0 + 10.0,
+            y1: 10.0,
+            score,
+            class,
+        };
+        let k = nms(vec![bx(0.0, 0.5, 0), bx(1.0, 0.9, 0), bx(1.0, 0.8, 1), bx(30.0, 0.1, 0)], 0.5);
+        assert_eq!(k.len(), 3);
+        assert_eq!(k[0].score, 0.9);
+        assert_eq!(match_boxes(&k, &[bx(0.5, 1.0, 0)], 0.4), (1, 2, 0));
+    }
+
+    #[test]
+    fn bilinear_matches_pytorch_doubling() {
+        // F.interpolate(torch.tensor([[[[0., 1.], [2., 3.]]]]), scale_factor=2,
+        //   mode="bilinear", align_corners=False, recompute_scale_factor=True)
+        let x = Array3::from_shape_vec((1, 2, 2), vec![0.0, 1.0, 2.0, 3.0]).unwrap();
+        let y = resize_bilinear(x.view(), 4, 4);
+        let want = [
+            0.0, 0.25, 0.75, 1.0, 0.5, 0.75, 1.25, 1.5, 1.5, 1.75, 2.25, 2.5, 2.0, 2.25, 2.75, 3.0,
+        ];
+        for (a, b) in y.iter().zip(want) {
+            assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+        }
+        assert_eq!(resize_shape(400, 400, 800, 1333), (800, 800));
+        assert_eq!(resize_shape(400, 2000, 800, 1333).0, 266);
+    }
+
+    #[test]
+    fn geojson_uses_map_coordinates() {
+        let t = Affine::north_up(100.0, 200.0, 0.1, -0.1);
+        let d = [Detection {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 10.0,
+            y1: 20.0,
+            score: 0.7,
+            class: 0,
+        }];
+        let s = to_geojson(&d, &t, &Crs::Epsg(32611), &["tree".into()]);
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        let ring = &v["features"][0]["geometry"]["coordinates"][0];
+        assert_eq!(ring[2][0].as_f64().unwrap(), 101.0);
+        assert_eq!(ring[2][1].as_f64().unwrap(), 198.0);
+        assert_eq!(v["features"][0]["properties"]["class"], "tree");
+    }
+}

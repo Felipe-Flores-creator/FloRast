@@ -20,15 +20,25 @@
 //!   cualquier partición en bloques; el modelo es cualquier [`Segmenter`].
 //! - `UNetModel` (feature `nn`): U-Net en burn (backend Flex, Rust puro),
 //!   que carga pesos safetensors de PyTorch.
+//! - `ResUNetModel` (feature `nn`): U-Net con encoder ResNet-18/34 que
+//!   carga los pesos preentrenados de torchvision.
 //! - [`ModelInfo`]: bandas, normalización y clases guardadas en el propio
 //!   archivo del modelo; `prepare_segment` (feature `nn`) segmenta un COG
 //!   entero y escribe otro COG.
+//!
+//! Fase 4 (detección con cajas):
+//!
+//! - [`detect`]: anclas, decodificación, NMS y redimensionado de RetinaNet
+//!   (torchvision), en Rust puro.
+//! - `RetinaNetModel` (feature `nn`): ResNet-50 + FPN que carga los pesos de
+//!   DeepForest.
 
 #![warn(missing_docs)]
 
 pub mod augment;
 pub mod chip;
 pub mod dataset;
+pub mod detect;
 pub mod grid;
 #[cfg(feature = "nn")]
 pub mod job;
@@ -38,6 +48,14 @@ pub mod modelfile;
 pub mod segment;
 pub mod split;
 #[cfg(feature = "nn")]
+pub mod model;
+#[cfg(feature = "nn")]
+pub mod resnet;
+#[cfg(feature = "nn")]
+pub mod resunet;
+#[cfg(feature = "nn")]
+pub mod retinanet;
+#[cfg(feature = "nn")]
 pub mod train;
 #[cfg(feature = "nn")]
 pub mod unet;
@@ -45,9 +63,16 @@ pub mod unet;
 pub use augment::D4;
 pub use chip::{Chip, chip_bytes, read_chip};
 pub use dataset::{ChipRef, DatasetOptions, plan_dataset};
+pub use detect::{DetectOptions, Detection, match_boxes, to_geojson};
 pub use grid::ChipGrid;
 #[cfg(feature = "nn")]
-pub use job::{SegmentRequest, prepare as prepare_segment};
+pub use job::{SegmentRequest, load_model, prepare as prepare_segment};
+#[cfg(feature = "nn")]
+pub use model::{SegModel, SegNet};
+#[cfg(feature = "nn")]
+pub use retinanet::RetinaNetModel;
+#[cfg(feature = "nn")]
+pub use resunet::{ResUNetConfig, ResUNetModel};
 pub use labels::{BoxLabel, Labels};
 pub use metrics::{ClassMetrics, Confusion};
 pub use modelfile::ModelInfo;
@@ -55,7 +80,7 @@ pub use segment::{NODATA_CLASS, SegmentOptions, SegmentOutput, Segmentation, Seg
 pub use split::{SpatialSplit, Split};
 #[cfg(feature = "nn")]
 pub use train::{
-    ChipSamples, EpochReport, Sample, Samples, TrainOptions, evaluate, max_batch, train,
+    ChipSamples, EpochReport, Sample, Samples, TrainOptions, Trained, evaluate, max_batch, train,
     train_bytes,
 };
 #[cfg(feature = "nn")]

@@ -40,3 +40,7 @@ required-features = ["nn"]
 
 [lints]
 workspace = true
+
+[[example]]
+name = "detect_trees"
+required-features = ["nn"]

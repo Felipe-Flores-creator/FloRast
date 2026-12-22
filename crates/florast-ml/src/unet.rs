@@ -13,21 +13,16 @@
 //! La ampliación es exacta (repite cada píxel 2×2) y no depende de detalles
 //! de interpolación que difieren entre bibliotecas.
 
-use std::path::Path;
-
 use burn::module::Module;
 use burn::nn::conv::{Conv2d, Conv2dConfig};
 use burn::nn::{BatchNorm, BatchNormConfig, PaddingConfig2d};
-use burn::store::{BurnToPyTorchAdapter, ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore};
-use burn::tensor::activation::{relu, softmax};
+use burn::tensor::activation::relu;
 use burn::tensor::module::max_pool2d;
 use burn::tensor::ops::MaxPoolOptions;
-use burn::tensor::{Device, Tensor, TensorData};
+use burn::tensor::{Device, Tensor};
 use florast_core::{FloRastError, Result};
-use ndarray::{Array3, ArrayView3};
 
-use crate::modelfile::ModelInfo;
-use crate::segment::Segmenter;
+use crate::model::{SegModel, SegNet};
 
 /// Forma de la U-Net.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +89,7 @@ pub struct DoubleConv {
 }
 
 impl DoubleConv {
-    fn new(cin: usize, cout: usize, device: &Device) -> Self {
+    pub(crate) fn new(cin: usize, cout: usize, device: &Device) -> Self {
         let conv = |a, b| {
             Conv2dConfig::new([a, b], [3, 3])
                 .with_padding(PaddingConfig2d::Explicit(1, 1, 1, 1))
@@ -109,7 +104,7 @@ impl DoubleConv {
         }
     }
 
-    fn forward(&self, x: Tensor<4>) -> Tensor<4> {
+    pub(crate) fn forward(&self, x: Tensor<4>) -> Tensor<4> {
         let x = relu(self.bn1.forward(self.conv1.forward(x)));
         relu(self.bn2.forward(self.conv2.forward(x)))
     }
@@ -124,30 +119,20 @@ pub struct UNet {
 }
 
 /// Ampliación ×2 por vecino más cercano: `[b, c, h, w] → [b, c, 2h, 2w]`.
-fn up2(x: Tensor<4>) -> Tensor<4> {
+pub(crate) fn up2(x: Tensor<4>) -> Tensor<4> {
     let [b, c, h, w] = x.dims();
     x.reshape([b, c, h, 1, w, 1])
         .expand([b, c, h, 2, w, 2])
         .reshape([b, c, 2 * h, 2 * w])
 }
 
-/// Modelo listo para inferir: la red, su forma y su dispositivo.
-#[derive(Debug)]
-pub struct UNetModel {
-    net: UNet,
-    cfg: UNetConfig,
-    device: Device,
-}
+/// U-Net simple lista para inferir o entrenar.
+pub type UNetModel = SegModel<UNet>;
 
-impl UNetModel {
-    /// Red con pesos iniciales aleatorios (para entrenar o probar).
-    pub fn new(cfg: UNetConfig) -> Result<Self> {
-        Self::on_device(cfg, Device::flex())
-    }
+impl SegNet for UNet {
+    type Config = UNetConfig;
 
-    /// Red con pesos aleatorios en `device` (p. ej. `Device::flex().autodiff()`
-    /// para entrenar).
-    pub fn on_device(cfg: UNetConfig, device: Device) -> Result<Self> {
+    fn build(cfg: &UNetConfig, device: &Device) -> Result<Self> {
         cfg.check()?;
         let enc = (0..=cfg.depth)
             .map(|l| {
@@ -156,170 +141,50 @@ impl UNetModel {
                 } else {
                     cfg.ch(l - 1)
                 };
-                DoubleConv::new(cin, cfg.ch(l), &device)
+                DoubleConv::new(cin, cfg.ch(l), device)
             })
             .collect();
         let dec = (0..cfg.depth)
-            .map(|l| DoubleConv::new(cfg.ch(l + 1) + cfg.ch(l), cfg.ch(l), &device))
+            .map(|l| DoubleConv::new(cfg.ch(l + 1) + cfg.ch(l), cfg.ch(l), device))
             .collect();
-        let head = Conv2dConfig::new([cfg.base, cfg.classes], [1, 1]).init(&device);
-        Ok(Self {
-            net: UNet { enc, dec, head },
-            cfg,
-            device,
-        })
+        let head = Conv2dConfig::new([cfg.base, cfg.classes], [1, 1]).init(device);
+        Ok(UNet { enc, dec, head })
     }
 
-    /// Carga pesos de un archivo safetensors escrito por PyTorch
-    /// (`model.state_dict()`) o por [`UNetModel::save_safetensors`]. Falta de
-    /// un solo tensor = error.
-    pub fn load_safetensors(cfg: UNetConfig, path: impl AsRef<Path>) -> Result<Self> {
-        let mut m = Self::new(cfg)?;
-        m.load_weights(path)?;
-        Ok(m)
-    }
-
-    /// Reemplaza los pesos por los de `path` (mismo formato que
-    /// [`UNetModel::load_safetensors`]).
-    pub fn load_weights(&mut self, path: impl AsRef<Path>) -> Result<()> {
-        let path = path.as_ref();
-        let cfg = self.cfg;
-        let mut store = SafetensorsStore::from_file(path.to_path_buf())
-            .with_from_adapter(PyTorchToBurnAdapter)
-            .allow_partial(true);
-        let r = self
-            .net
-            .load_from(&mut store)
-            .map_err(|e| FloRastError::InvalidInput(format!("pesos '{}': {e}", path.display())))?;
-        if !r.missing.is_empty() || !r.errors.is_empty() {
-            return Err(FloRastError::InvalidInput(format!(
-                "pesos '{}' no calzan con {cfg:?}: faltan {:?}; errores {:?}",
-                path.display(),
-                r.missing.iter().map(|m| &m.0).collect::<Vec<_>>(),
-                r.errors
-            )));
-        }
-        Ok(())
-    }
-
-    /// Guarda los pesos (con nombres de PyTorch, que también se pueden
-    /// cargar en `tools/ml-ref/unet.py`) y los metadatos `info`.
-    pub fn save_safetensors(&self, path: impl AsRef<Path>, info: &ModelInfo) -> Result<()> {
-        let path = path.as_ref();
-        let meta = serde_json::to_string(info)
-            .map_err(|e| FloRastError::internal(format!("metadatos: {e}")))?;
-        // Se escribe a un temporal y se renombra: un corte a mitad de camino
-        // no deja un modelo roto con el nombre final.
-        let tmp = path.with_extension("safetensors.tmp");
-        let mut store = SafetensorsStore::from_file(tmp.clone())
-            .with_to_adapter(BurnToPyTorchAdapter)
-            .metadata("florast", meta);
-        self.net.valid().save_into(&mut store).map_err(|e| {
-            FloRastError::InvalidInput(format!("guardar '{}': {e}", path.display()))
-        })?;
-        std::fs::rename(&tmp, path).map_err(|e| FloRastError::io(path, e))
-    }
-
-    /// Red interna (para entrenar).
-    pub(crate) fn net(&self) -> &UNet {
-        &self.net
-    }
-
-    /// Reemplaza la red interna (tras un paso del optimizador).
-    pub(crate) fn set_net(&mut self, net: UNet) {
-        self.net = net;
-    }
-
-    /// Dispositivo de la red.
-    pub fn device(&self) -> &Device {
-        &self.device
-    }
-
-    /// Copia lista para inferir (sin autodiff ni modo entrenamiento).
-    pub fn to_inference(&self) -> UNetModel {
-        UNetModel {
-            net: self.net.valid(),
-            cfg: self.cfg,
-            device: Device::flex(),
-        }
-    }
-
-    /// Número de parámetros entrenables.
-    pub fn num_params(&self) -> usize {
-        self.net.num_params()
-    }
-
-    /// Forma de la red.
-    pub fn config(&self) -> UNetConfig {
-        self.cfg
-    }
-
-    /// Probabilidades `[n, clases, h, w]` de un lote `[n, bandas, h, w]`.
-    pub fn forward(&self, x: Tensor<4>) -> Tensor<4> {
-        softmax(self.logits(x), 1)
-    }
-
-    /// Salida antes del softmax.
-    pub fn logits(&self, x: Tensor<4>) -> Tensor<4> {
+    fn logits(&self, cfg: &UNetConfig, x: Tensor<4>) -> Tensor<4> {
         let pool = MaxPoolOptions::new([2, 2]);
-        let mut skips = Vec::with_capacity(self.cfg.depth);
+        let mut skips = Vec::with_capacity(cfg.depth);
         let mut x = x;
-        for (l, block) in self.net.enc.iter().enumerate() {
+        for (l, block) in self.enc.iter().enumerate() {
             if l > 0 {
                 x = max_pool2d(x, pool.clone());
             }
             x = block.forward(x);
-            if l < self.cfg.depth {
+            if l < cfg.depth {
                 skips.push(x.clone());
             }
         }
-        for (l, block) in self.net.dec.iter().enumerate().rev() {
+        for (l, block) in self.dec.iter().enumerate().rev() {
             let Some(skip) = skips.get(l) else { break };
             x = block.forward(Tensor::cat(vec![up2(x), skip.clone()], 1));
         }
-        self.net.head.forward(x)
-    }
-}
-
-impl Segmenter for UNetModel {
-    fn bands(&self) -> usize {
-        self.cfg.in_channels
+        self.head.forward(x)
     }
 
-    fn classes(&self) -> usize {
-        self.cfg.classes
+    fn in_channels(cfg: &UNetConfig) -> usize {
+        cfg.in_channels
     }
 
-    fn multiple(&self) -> usize {
-        1 << self.cfg.depth
+    fn classes(cfg: &UNetConfig) -> usize {
+        cfg.classes
     }
 
-    fn scratch_bytes(&self, tile: usize) -> u64 {
-        self.cfg.scratch_bytes(tile)
+    fn multiple(cfg: &UNetConfig) -> usize {
+        1 << cfg.depth
     }
 
-    fn predict(&self, input: ArrayView3<'_, f32>) -> Result<Array3<f32>> {
-        let (b, h, w) = input.dim();
-        let m = self.multiple();
-        if b != self.cfg.in_channels
-            || !h.is_multiple_of(m)
-            || !w.is_multiple_of(m)
-            || h == 0
-            || w == 0
-        {
-            return Err(FloRastError::InvalidInput(format!(
-                "entrada {b}×{h}×{w}: se esperaban {} bandas y lados múltiplos de {m}",
-                self.cfg.in_channels
-            )));
-        }
-        let data = TensorData::new(input.iter().copied().collect::<Vec<f32>>(), [1, b, h, w]);
-        let x = Tensor::<4>::from_data(data, &self.device);
-        let p = self.forward(x).into_data();
-        let v = p
-            .try_into_vec::<f32>()
-            .map_err(|e| FloRastError::internal(format!("salida de la red: {e:?}")))?;
-        Array3::from_shape_vec((self.cfg.classes, h, w), v)
-            .map_err(|e| FloRastError::internal(format!("forma de la salida: {e}")))
+    fn scratch_bytes(cfg: &UNetConfig, t: usize) -> u64 {
+        cfg.scratch_bytes(t)
     }
 }
 
@@ -327,6 +192,9 @@ impl Segmenter for UNetModel {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use crate::segment::Segmenter;
+    use burn::tensor::TensorData;
+    use ndarray::Array3;
 
     fn cfg() -> UNetConfig {
         UNetConfig {

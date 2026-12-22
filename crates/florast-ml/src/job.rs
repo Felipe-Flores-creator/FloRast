@@ -11,6 +11,7 @@ use ndarray::{Array3, ArrayView3};
 
 use crate::modelfile::ModelInfo;
 use crate::segment::{SegmentOptions, SegmentOutput, Segmentation, Segmenter};
+use crate::resunet::{ResUNetConfig, ResUNetModel};
 use crate::unet::{UNetConfig, UNetModel};
 
 /// Pedido de segmentación.
@@ -34,7 +35,7 @@ pub struct SegmentRequest {
 
 /// Modelo con su memoria reservada mientras dure el trabajo.
 struct Reserved {
-    model: UNetModel,
+    model: Box<dyn Segmenter>,
     _memory: Reservation,
 }
 
@@ -63,6 +64,35 @@ fn same_file(a: &Path, b: &str) -> bool {
     }
 }
 
+/// Carga el modelo de `path` según la arquitectura de sus metadatos.
+pub fn load_model(info: &ModelInfo, path: &Path) -> Result<Box<dyn Segmenter>> {
+    let classes = info.classes.len();
+    Ok(match (info.arch.as_str(), info.resnet) {
+        ("resunet", Some(resnet)) => Box::new(ResUNetModel::load_safetensors(
+            ResUNetConfig {
+                in_channels: info.in_channels,
+                classes,
+                resnet,
+            },
+            path,
+        )?),
+        ("unet", _) => Box::new(UNetModel::load_safetensors(
+            UNetConfig {
+                in_channels: info.in_channels,
+                classes,
+                base: info.base,
+                depth: info.depth,
+            },
+            path,
+        )?),
+        (a, _) => {
+            return Err(FloRastError::InvalidInput(format!(
+                "arquitectura '{a}' no soportada"
+            )));
+        }
+    })
+}
+
 /// Arma el trabajo (se llama dentro de `Engine::spawn_prepared`).
 pub fn prepare(req: &SegmentRequest, p: &mut Prepare<'_>) -> Result<MapJob> {
     if same_file(&req.output, &req.input) {
@@ -84,13 +114,7 @@ pub fn prepare(req: &SegmentRequest, p: &mut Prepare<'_>) -> Result<MapJob> {
                 needed: 2 * weights,
                 context: "los pesos del modelo: aumente el límite de memoria".into(),
             })?;
-    let cfg = UNetConfig {
-        in_channels: info.in_channels,
-        classes: info.classes.len(),
-        base: info.base,
-        depth: info.depth,
-    };
-    let model = UNetModel::load_safetensors(cfg, &req.model)?;
+    let model = load_model(&info, &req.model)?;
 
     p.stage("apertura de archivos");
     let url = req.input.clone();
