@@ -477,7 +477,7 @@ Keep in mind:
 
 Applies a segmentation model (a U-Net) to a whole raster and writes a COG with the class of each pixel.
 The model is a `.safetensors` file that carries everything it needs: bands, normalisation and class
-names. Train it with FloRast (the `train_segmenter` Rust example) or with PyTorch
+names. Train it with `florast.train_segmenter` (see 4.14) or with PyTorch
 (`tools/ml-ref/unet.py` writes the same format).
 
 ```python
@@ -518,7 +518,7 @@ boxes = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 | `patch`, `patch_overlap` | 400, 0.05 | Patches the photo is walked in, as DeepForest's `predict_tile` |
 | `use_nodata` | `False` | Honour the raster's nodata value (see below) |
 
-- It returns a `DetectJob` with the same methods as `Job`: `progress()`, `cancel()`, `done()`, `wait()`
+- It returns a `DetectJob`, used like `Job`: `progress()`, `cancel()`, `done`, `wait()`
   and `result()`.
 - The photo must be 8-bit RGB (bands 1, 2, 3) and high resolution (DeepForest was trained at 10 cm).
 - By default **the nodata value is ignored**, as DeepForest does: in 8-bit photos it is often 255, which
@@ -526,6 +526,57 @@ boxes = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 - Memory: about 130 MB for the weights and about 300 MB of working memory per patch.
 - The comparison with the original DeepForest on real photos is test 05 in
   [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas).
+
+### 4.14 `florast.train_segmenter`: train a model on your own data
+
+Trains a U-Net on your images and polygons, on the CPU and without PyTorch. The saved file works directly
+with `florast.segment`. It is in the repository, not yet in version 0.0.5 on PyPI.
+
+**Labelling in QGIS:**
+
+1. Open the image and create a polygon layer in the **same coordinate system**, with a text attribute for
+   the class, for example `kind`.
+2. Draw every object in a **complete** area: anything without a polygon is learnt as background, so an
+   unmarked tree teaches the network that it is not a tree. If you labelled only part, clip the image to it.
+3. Export the layer as GeoJSON, in the image's coordinate system.
+
+```python
+t = florast.train_segmenter([("ortho.tif", "crowns.geojson")], "crowns.safetensors",
+                            class_property="kind", epochs=30)
+while not t.wait(5):
+    p = t.progress()
+    print(p["stage"], f"{p['fraction']:.0%}", p["epochs"][-1:])
+r = t.result()
+print(r["test"])      # {'fondo': {'iou': …}, 'crown': {'iou': …, 'precision': …, 'recall': …}}
+
+florast.segment("other_ortho.tif", "crowns.safetensors", "crown_classes.tif").result()
+```
+
+| Parameter | Default | What it is |
+|---|---|---|
+| `images` | required | List of `(raster, labels)`, or of `(raster, labels, "train")` with `"train"`, `"val"` or `"test"` in all of them |
+| `output` | required | `.safetensors` model |
+| `class_property` | none | Attribute holding the class. Without it there is one class, `"objeto"`. Class 0 is always `"fondo"` (background) |
+| `epochs`, `lr`, `batch` | 20, 0.001, 4 | Passes over the data, initial learning rate and chips per step |
+| `chip`, `stride` | 128, half | Side of the chips and distance between them, in pixels |
+| `block` | 4 × `chip` | Side of the blocks shared out between training, validation and test |
+| `val_fraction`, `test_fraction` | 0.2 and 0.2 | Share of blocks for validation and test |
+| `keep_unlabeled` | 1.0 | Fraction of chips without polygons used for training |
+| `class_weights` | all 1 | Weight of each class, background first: `[1, 3]` makes missing an object cost more |
+| `base`, `depth` | 16, 3 | Size of the plain U-Net |
+| `resnet` | none | `18` or `34`: use a ResNet encoder; larger and slower |
+| `init` | none | FloRast model of the same shape and classes to keep training, or a pre-trained encoder with `resnet` |
+| `seed` | 0 | Same seed, same split of the data |
+
+- **The `test` metrics come from areas the network did not see.** A small image may not have enough blocks,
+  and FloRast says so: add images or lower `block`.
+- The model from the epoch with the best validation is kept, and it is saved as training goes: if you cancel
+  with `t.cancel()`, the best one so far remains.
+- Memory comes from the `Engine`. If the batch does not fit, it fails before starting and tells you the
+  largest batch that does.
+- **It is slow on a CPU**: with 12 photos of 400 × 400 pixels, 40 epochs took 61 minutes on a 4-core server.
+- **Do not expect miracles from little data**: in that same test (04 in
+  [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas)) the network only narrowly beat a simple greenness index.
 
 ---
 
@@ -743,9 +794,9 @@ half-written file is left behind.
 ## 7. What it does not do yet
 
 - 64-bit Windows only.
-- From Python there are eight operations: temporal composite, per-polygon statistics, mosaic, LiDAR to
-  raster, super-resolution, segmentation, tree detection and reading model files. Training a model is
-  still done from Rust (the `train_segmenter` example).
+- From Python there are nine operations: temporal composite, per-polygon statistics, mosaic, LiDAR to
+  raster, super-resolution, segmentation, training segmentation models, tree detection and reading model
+  files. Detectors cannot be trained yet.
   There is no slope, reclassification or raster algebra yet.
 - Polygons in GeoJSON only (a shapefile or GeoPackage can be converted in QGIS).
 - No per-polygon median or percentiles.

@@ -92,6 +92,9 @@ def inline(t):
         if p.startswith("`") and p.endswith("`") and len(p) > 1:
             out.append(f"<font name='Mono' color='#9FE3C1'>{p[1:-1]}</font>")
         else:
+            # Los enlaces a la web se pueden pulsar; los relativos quedan como texto.
+            p = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"<link href='\2' color='#5AA9F0'>\1</link>", p)
+            p = re.sub(r"\[([^\]]+)\]\([^)\s]+\)", r"\1", p)
             p = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", p)
             p = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", p)
             out.append(p)

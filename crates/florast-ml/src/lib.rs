@@ -26,6 +26,9 @@
 //!   archivo del modelo; `prepare_segment` (feature `nn`) segmenta un COG
 //!   entero y escribe otro COG.
 //!
+//! Fase 3 (entrenamiento, feature `nn`): `train` es el bucle y
+//! `fit_segmenter` el camino completo, de rásteres y GeoJSON a un modelo.
+//!
 //! Fase 4 (detección con cajas):
 //!
 //! - [`detect`]: anclas, decodificación, NMS y redimensionado de RetinaNet
@@ -39,6 +42,8 @@ pub mod augment;
 pub mod chip;
 pub mod dataset;
 pub mod detect;
+#[cfg(feature = "nn")]
+pub mod fit;
 pub mod grid;
 #[cfg(feature = "nn")]
 pub mod job;
@@ -64,6 +69,8 @@ pub use augment::D4;
 pub use chip::{Chip, chip_bytes, read_chip, read_chip_with};
 pub use dataset::{ChipRef, DatasetOptions, plan_dataset};
 pub use detect::{DetectOptions, Detection, match_boxes, to_geojson};
+#[cfg(feature = "nn")]
+pub use fit::{Arch, FitImage, FitOptions, FitProgress, FitReport, fit_segmenter};
 pub use grid::ChipGrid;
 #[cfg(feature = "nn")]
 pub use job::{SegmentRequest, load_model, prepare as prepare_segment};
@@ -73,7 +80,7 @@ pub use model::{SegModel, SegNet};
 pub use retinanet::RetinaNetModel;
 #[cfg(feature = "nn")]
 pub use resunet::{ResUNetConfig, ResUNetModel};
-pub use labels::{BoxLabel, Labels};
+pub use labels::{BoxLabel, Labels, class_values};
 pub use metrics::{ClassMetrics, Confusion};
 pub use modelfile::ModelInfo;
 pub use segment::{NODATA_CLASS, SegmentOptions, SegmentOutput, Segmentation, Segmenter};

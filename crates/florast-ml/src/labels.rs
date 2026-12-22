@@ -51,6 +51,27 @@ fn value_text(v: &Value) -> Option<String> {
     }
 }
 
+/// Valor del atributo de clase `property` de cada elemento, en orden del
+/// archivo. Es un error que a alguno le falte.
+pub fn class_values(layer: &Layer, property: &str) -> Result<Vec<String>> {
+    layer
+        .features
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            f.properties
+                .get(property)
+                .and_then(value_text)
+                .ok_or_else(|| {
+                    FloRastError::InvalidInput(format!(
+                        "elemento {i}: no tiene el atributo de clase '{property}' \
+                         (o no es texto ni número)"
+                    ))
+                })
+        })
+        .collect()
+}
+
 impl Labels {
     /// Lleva `layer` a la grilla de `spec`.
     ///
@@ -74,19 +95,7 @@ impl Labels {
                 names: vec!["objeto".into()],
             });
         };
-        let values = layer
-            .features
-            .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                f.properties.get(prop).and_then(value_text).ok_or_else(|| {
-                    FloRastError::InvalidInput(format!(
-                        "elemento {i}: no tiene el atributo de clase '{prop}' \
-                             (o no es texto ni número)"
-                    ))
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let values = class_values(layer, prop)?;
         let names = match classes {
             Some(c) => c.to_vec(),
             None => {

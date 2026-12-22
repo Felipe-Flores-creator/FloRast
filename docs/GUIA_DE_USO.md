@@ -474,7 +474,7 @@ Tenga presente:
 
 Aplica un modelo de segmentación (una U-Net) a un ráster completo y escribe un COG con la clase de cada
 píxel. El modelo es un archivo `.safetensors` que trae adentro todo lo necesario: bandas, normalización y
-nombres de las clases. Se entrena con FloRast (ejemplo `train_segmenter` en Rust) o con PyTorch
+nombres de las clases. Se entrena con `florast.train_segmenter` (ver 4.14) o con PyTorch
 (`tools/ml-ref/unet.py` guarda el mismo formato).
 
 ```python
@@ -517,7 +517,7 @@ cajas = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 | `patch`, `patch_overlap` | 400, 0,05 | Parches en que se recorre la foto, como `predict_tile` de DeepForest |
 | `use_nodata` | `False` | Respetar el valor sin dato del ráster (ver abajo) |
 
-- Devuelve un `DetectJob`, con los mismos métodos que `Job`: `progress()`, `cancel()`, `done()`,
+- Devuelve un `DetectJob`, que se usa como `Job`: `progress()`, `cancel()`, `done`,
   `wait()` y `result()`.
 - La foto debe ser RGB de 8 bits (bandas 1, 2 y 3) y de alta resolución (DeepForest se entrenó con 10 cm).
 - Por defecto **se ignora el valor sin dato**, igual que DeepForest: en fotos de 8 bits suele ser 255, que
@@ -525,6 +525,56 @@ cajas = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 - Memoria: los pesos ocupan unos 130 MB y cada parche unos 300 MB de trabajo.
 - La comparación con el DeepForest original sobre fotos reales está en la prueba 05 de
   [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas).
+
+### 4.14 `florast.train_segmenter`: entrenar un modelo con sus datos
+
+Entrena una U-Net con sus imágenes y sus polígonos, en CPU y sin PyTorch. El archivo que guarda sirve
+directamente para `florast.segment`. Está en el repositorio, todavía no en la versión 0.0.5 de PyPI.
+
+**Cómo etiquetar en QGIS:**
+
+1. Abra la imagen y cree una capa de polígonos en el **mismo sistema de coordenadas**, con un atributo de texto
+   para la clase, por ejemplo `tipo`.
+2. Dibuje los objetos de una zona **completa**: todo lo que no tenga polígono se aprende como fondo, así que un
+   árbol sin marcar le enseña a la red que eso no es un árbol. Si solo etiquetó una parte, recorte la imagen a ella.
+3. Exporte la capa como GeoJSON, en el mismo sistema de coordenadas de la imagen.
+
+```python
+t = florast.train_segmenter([("orto.tif", "copas.geojson")], "copas.safetensors",
+                            class_property="tipo", epochs=30)
+while not t.wait(5):
+    p = t.progress()
+    print(p["stage"], f"{p['fraction']:.0%}", p["epochs"][-1:])
+r = t.result()
+print(r["test"])      # {'fondo': {'iou': …}, 'copa': {'iou': …, 'precision': …, 'recall': …}}
+
+florast.segment("otra_orto.tif", "copas.safetensors", "copas_clases.tif").result()
+```
+
+| Parámetro | Por defecto | Qué es |
+|---|---|---|
+| `images` | obligatorio | Lista de `(ráster, etiquetas)`, o de `(ráster, etiquetas, "train")` con `"train"`, `"val"` o `"test"` en todas |
+| `output` | obligatorio | Modelo `.safetensors` |
+| `class_property` | ninguno | Atributo con la clase. Sin él hay una sola clase, `"objeto"`. La clase 0 siempre es `"fondo"` |
+| `epochs`, `lr`, `batch` | 20, 0,001, 4 | Pasadas por los datos, tasa de aprendizaje inicial y recortes por paso |
+| `chip`, `stride` | 128, la mitad | Lado de los recortes y distancia entre ellos, en píxeles |
+| `block` | 4 × `chip` | Lado de los bloques que se reparten entre entrenamiento, validación y prueba |
+| `val_fraction`, `test_fraction` | 0,2 y 0,2 | Parte de los bloques para validación y prueba |
+| `keep_unlabeled` | 1,0 | Fracción de los recortes sin polígonos que se usan para entrenar |
+| `class_weights` | todas 1 | Peso de cada clase, el fondo primero: `[1, 3]` hace que perder un objeto cueste más |
+| `base`, `depth` | 16, 3 | Tamaño de la U-Net simple |
+| `resnet` | ninguno | `18` o `34`: usa una ResNet como encoder; es más grande y más lenta |
+| `init` | ninguno | Modelo FloRast de la misma forma y clases para seguir entrenándolo, o un encoder preentrenado con `resnet` |
+| `seed` | 0 | Misma semilla, mismo reparto de datos |
+
+- **Las métricas de `test` son de zonas que la red no vio.** Si la imagen es chica pueden faltar bloques, y
+  FloRast avisa: agregue imágenes o baje `block`.
+- Se guarda el modelo de la época con mejor validación, y se va guardando durante el entrenamiento: si cancela
+  con `t.cancel()`, queda el mejor hasta ese momento.
+- La memoria sale del `Engine`. Si el lote no cabe, falla antes de empezar y dice cuál es el lote máximo.
+- **Es lento en CPU**: con 12 fotos de 400 × 400 píxeles, 40 épocas tomaron 61 minutos en un servidor de 4 núcleos.
+- **Con pocos datos no espere milagros**: en esa misma prueba (la 04 de
+  [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas)) la red ganó por poco a un simple índice de verdor.
 
 ---
 
@@ -742,9 +792,9 @@ queda un archivo a medias.
 ## 7. Lo que todavía no hace
 
 - Solo Windows de 64 bits.
-- Desde Python hay ocho operaciones: composición temporal, estadísticas por polígono, mosaico, LiDAR
-  a ráster, superresolución, segmentación, detección de árboles y lectura de modelos. Entrenar un modelo
-  todavía se hace desde Rust (ejemplo `train_segmenter`). No hay todavía pendiente, reclasificación ni álgebra entre rásters.
+- Desde Python hay nueve operaciones: composición temporal, estadísticas por polígono, mosaico, LiDAR
+  a ráster, superresolución, segmentación, entrenamiento de modelos de segmentación, detección de árboles y
+  lectura de modelos. Todavía no se pueden entrenar detectores. No hay todavía pendiente, reclasificación ni álgebra entre rásters.
 - Polígonos solo en GeoJSON (un shapefile o GeoPackage se convierte en QGIS).
 - No hay mediana ni percentiles por polígono.
 - El modo aislado (`florast.isolated`) no incluye todavía el mosaico, LiDAR ni la superresolución.

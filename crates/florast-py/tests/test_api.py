@@ -7,7 +7,9 @@ instalada con ``pip install --target`` sin tocar el Python de QGIS).
 Necesita red (Earth Search) para las pruebas de cancelación y de GIL.
 """
 
+import json
 import os
+import struct
 import sys
 import tempfile
 import threading
@@ -186,6 +188,34 @@ class SuperResolution(unittest.TestCase):
         self.assertIn("B12", str(cm.exception))
 
 
+def write_tiff(path, w, h, pixels):
+    """GeoTIFF mínimo: 1 banda uint8 sin comprimir, píxeles de 1 m, EPSG:32719,
+    esquina superior izquierda en (300000, 6000000)."""
+    geokeys = (1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 32719)
+    tags = [
+        (256, "H", (w,)), (257, "H", (h,)), (258, "H", (8,)), (259, "H", (1,)),
+        (262, "H", (1,)), (273, "I", (8,)), (277, "H", (1,)), (278, "H", (h,)),
+        (279, "I", (w * h,)), (33550, "d", (1.0, 1.0, 0.0)),
+        (33922, "d", (0.0, 0.0, 0.0, 300000.0, 6000000.0, 0.0)),
+        (34735, "H", geokeys),
+    ]
+    codes = {"H": 3, "I": 4, "d": 12}
+    body = bytes(pixels) + b"\0" * (len(pixels) % 2)
+    ifd_at = 8 + len(body)
+    extra_at = ifd_at + 2 + 12 * len(tags) + 4
+    ifd, extra = struct.pack("<H", len(tags)), b""
+    for tag, fmt, vals in tags:
+        data = struct.pack(f"<{len(vals)}{fmt}", *vals)
+        if len(data) > 4:
+            value = struct.pack("<I", extra_at + len(extra))
+            extra += data
+        else:
+            value = data.ljust(4, b"\0")
+        ifd += struct.pack("<HHI", tag, codes[fmt], len(vals)) + value
+    with open(path, "wb") as f:
+        f.write(struct.pack("<2sHI", b"II", 42, ifd_at) + body + ifd + bytes(4) + extra)
+
+
 class GeoIA(unittest.TestCase):
     """Segmentación y detección: errores claros sin modelo (sin red ni pesos)."""
 
@@ -209,10 +239,102 @@ class GeoIA(unittest.TestCase):
     def test_detect_trees_is_a_job(self):
         det = florast.detect_trees("x.tif", "no_existe.safetensors")
         self.assertTrue(det.wait(30))
-        self.assertTrue(det.done())
+        self.assertTrue(det.done)
         self.assertEqual(set(det.progress()), {"done", "total"})
         with self.assertRaises(florast.FileError):
             det.result()
+
+    def _field(self, folder, name, seed):
+        """Imagen de 64×64 con cuadrados claros, y sus polígonos."""
+        import random
+
+        rng = random.Random(seed)
+        n = 64
+        px = [rng.randint(40, 60) for _ in range(n * n)]
+        feats = []
+        for r0 in range(4, n, 16):
+            for c0 in range(4 + 4 * (seed % 2), n - 8, 16):
+                for r in range(r0, r0 + 8):
+                    for c in range(c0, c0 + 8):
+                        px[r * n + c] = rng.randint(180, 200)
+                x, y = 300000 + c0, 6000000 - r0
+                ring = [[x, y], [x + 8, y], [x + 8, y - 8], [x, y - 8], [x, y]]
+                feats.append({"type": "Feature", "properties": {"tipo": "claro"},
+                              "geometry": {"type": "Polygon", "coordinates": [ring]}})
+        tif, gj = os.path.join(folder, name + ".tif"), os.path.join(folder, name + ".geojson")
+        write_tiff(tif, n, n, px)
+        crs = {"type": "name", "properties": {"name": "EPSG:32719"}}
+        with open(gj, "w", encoding="utf-8") as f:
+            json.dump({"type": "FeatureCollection", "crs": crs, "features": feats}, f)
+        return tif, gj
+
+    def test_train_then_segment(self):
+        """Camino completo: entrenar con GeoTIFF y GeoJSON, mirar las métricas
+        de prueba, segmentar con el modelo y seguir entrenándolo."""
+        with tempfile.TemporaryDirectory() as d:
+            engine = florast.Engine(memory_mib=512)
+            images = [(*self._field(d, s, i), s) for i, s in enumerate(["train", "val", "test"])]
+            model = os.path.join(d, "m.safetensors")
+            opts = dict(class_property="tipo", base=4, depth=1, chip=32, stride=16,
+                        lr=0.01, engine=engine)
+            job = florast.train_segmenter(images, model, epochs=25, **opts)
+            r = job.result()
+            self.assertTrue(job.done)
+            self.assertEqual(r["classes"], ["fondo", "claro"])
+            self.assertEqual(r["chips"], {"train": 9, "val": 4, "test": 4})
+            self.assertEqual(len(r["epochs"]), 25)
+            self.assertEqual(job.progress()["fraction"], 1.0)
+            self.assertGreater(r["test"]["claro"]["iou"], 0.8)
+            info = florast.model_info(model)
+            self.assertEqual((info["bands"], info["tile"], info["pixel_size"]), (1, 32, 1.0))
+            out = os.path.join(d, "clases.tif")
+            florast.segment(images[2][0], model, out, engine=engine).result()
+            self.assertTrue(os.path.exists(out))
+            # Ajuste fino: parte de lo aprendido, no de cero.
+            again = florast.train_segmenter(images, os.path.join(d, "m2.safetensors"),
+                                            init=model, epochs=1, **opts).result()
+            self.assertLess(again["epochs"][0]["train_loss"], r["epochs"][0]["train_loss"])
+            # El modelo de partida debe tener la misma forma.
+            with self.assertRaises(florast.InvalidInputError):
+                florast.train_segmenter(images, model, init=model, epochs=1,
+                                        **{**opts, "base": 8}).result()
+            print(f"\n  entrenar y segmentar: IoU de prueba {r['test']['claro']['iou']:.3f}")
+
+    def test_train_rejects_bad_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = self._field(d, "a", 0), self._field(d, "b", 1)
+            out = os.path.join(d, "m.safetensors")
+            with self.assertRaises(ValueError):
+                florast.train_segmenter([(*a, "otra")], out)
+            # División en unas imágenes y en otras no.
+            with self.assertRaises(florast.InvalidInputError):
+                florast.train_segmenter([(*a, "train"), b], out).result()
+            # Carpeta de salida inexistente: se avisa antes de entrenar.
+            with self.assertRaises(florast.InvalidInputError):
+                florast.train_segmenter([a], os.path.join(d, "no", "m.safetensors")).result()
+            # No cabe en memoria: error claro, sin caída.
+            engine = florast.Engine(memory_mib=64)
+            with self.assertRaises(florast.OutOfMemoryError):
+                florast.train_segmenter([(*a, "train")], out, chip=64, batch=64,
+                                        base=32, engine=engine).result()
+            self.assertFalse(os.path.exists(out))
+
+    def test_train_cancel(self):
+        with tempfile.TemporaryDirectory() as d:
+            engine = florast.Engine(memory_mib=512)
+            job = florast.train_segmenter([(*self._field(d, "a", 0), "train")],
+                                          os.path.join(d, "m.safetensors"), chip=32, base=4,
+                                          depth=1, epochs=100000, engine=engine)
+            while not job.progress()["epochs"] and not job.done:
+                time.sleep(0.02)
+            t = time.perf_counter()
+            job.cancel()
+            self.assertTrue(job.wait(10))
+            self.assertLess(time.perf_counter() - t, 1.0)
+            with self.assertRaises(florast.CancelledError):
+                job.result()
+            # Lo último guardado sigue sirviendo.
+            self.assertEqual(florast.model_info(os.path.join(d, "m.safetensors"))["tile"], 32)
 
 
 class Cancellation(unittest.TestCase):

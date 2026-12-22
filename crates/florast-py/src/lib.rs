@@ -1093,27 +1093,48 @@ fn segment(
     })
 }
 
-/// Estado compartido de una detección en curso.
-struct DetectState {
-    done: AtomicUsize,
-    total: AtomicUsize,
-    result: Mutex<Option<Result<Vec<florast_ml::Detection>, FloRastError>>>,
-}
+type Slot<T> = Arc<Mutex<Option<Result<T, FloRastError>>>>;
 
-/// Detección de árboles en segundo plano (ver `detect_trees`). Mismos
-/// métodos que `Job`: `progress()`, `cancel()`, `done()`, `wait(timeout)` y
-/// `result()`, que devuelve la lista de cajas.
-#[pyclass(frozen, module = "florast")]
-struct DetectJob {
-    state: Arc<DetectState>,
+/// Trabajo en un hilo propio, para lo que no es un `MapJob` del motor
+/// (detección y entrenamiento). Soltarlo sin esperar lo cancela, como `Job`.
+struct Background<T> {
+    result: Slot<T>,
     cancel: CancelToken,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
-    _engine: Arc<CoreEngine>,
 }
 
-impl DetectJob {
+impl<T: Send + 'static> Background<T> {
+    fn spawn(
+        name: &str,
+        work: impl FnOnce(&CancelToken) -> Result<T, FloRastError> + Send + 'static,
+    ) -> PyResult<Self> {
+        let result: Slot<T> = Arc::new(Mutex::new(None));
+        let cancel = CancelToken::new();
+        let (slot, token) = (Arc::clone(&result), cancel.clone());
+        let thread = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&token)))
+                    .unwrap_or_else(|p| {
+                        Err(FloRastError::internal(format!(
+                            "panic: {}",
+                            florast_core::panic::panic_message(&*p)
+                        )))
+                    });
+                if let Ok(mut s) = slot.lock() {
+                    *s = Some(r);
+                }
+            })
+            .map_err(|e| InternalError::new_err(format!("no se pudo crear el hilo: {e}")))?;
+        Ok(Self {
+            result,
+            cancel,
+            thread: Mutex::new(Some(thread)),
+        })
+    }
+
     fn finished(&self) -> bool {
-        self.state.result.lock().map(|r| r.is_some()).unwrap_or(true)
+        self.result.lock().map(|r| r.is_some()).unwrap_or(true)
     }
 
     fn wait_inner(&self, timeout: Option<Duration>) -> bool {
@@ -1131,6 +1152,50 @@ impl DetectJob {
         }
         true
     }
+
+    /// Espera con el GIL liberado; `timeout` en segundos.
+    fn wait(&self, py: Python<'_>, timeout: Option<f64>) -> PyResult<bool> {
+        let t = match timeout {
+            Some(s) => Some(
+                Duration::try_from_secs_f64(s)
+                    .map_err(|_| PyValueError::new_err("timeout debe ser ≥ 0"))?,
+            ),
+            None => None,
+        };
+        Ok(py.detach(|| self.wait_inner(t)))
+    }
+
+    /// Espera y convierte el resultado con `f`.
+    fn result<R>(&self, py: Python<'_>, f: impl FnOnce(&T) -> PyResult<R>) -> PyResult<R> {
+        py.detach(|| self.wait_inner(None));
+        match &*self.result.lock().map_err(poisoned)? {
+            Some(Ok(v)) => f(v),
+            Some(Err(e)) => Err(to_py(e.duplicate())),
+            None => Err(InternalError::new_err("el trabajo no terminó")),
+        }
+    }
+}
+
+impl<T> Drop for Background<T> {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+/// Avance de una detección.
+struct DetectState {
+    done: AtomicUsize,
+    total: AtomicUsize,
+}
+
+/// Detección de árboles en segundo plano (ver `detect_trees`). Se usa como
+/// `Job`: `progress()`, `cancel()`, `done`, `wait(timeout)` y `result()`, que
+/// devuelve la lista de cajas.
+#[pyclass(frozen, module = "florast")]
+struct DetectJob {
+    state: Arc<DetectState>,
+    task: Background<Vec<florast_ml::Detection>>,
+    _engine: Arc<CoreEngine>,
 }
 
 #[pymethods]
@@ -1145,55 +1210,39 @@ impl DetectJob {
 
     /// Pide cancelar (se detiene antes del siguiente parche).
     fn cancel(&self) {
-        self.cancel.cancel();
+        self.task.cancel.cancel();
     }
 
     /// `True` si terminó (bien, con error o cancelada).
+    #[getter]
     fn done(&self) -> bool {
-        self.finished()
+        self.task.finished()
     }
 
     /// Espera hasta `timeout` segundos (o sin límite) con el GIL liberado.
     #[pyo3(signature = (timeout=None))]
     fn wait(&self, py: Python<'_>, timeout: Option<f64>) -> PyResult<bool> {
-        guard(|| {
-            let t = match timeout {
-                Some(s) if s.is_finite() && s >= 0.0 => Some(Duration::from_secs_f64(s)),
-                Some(_) => return Err(PyValueError::new_err("timeout debe ser ≥ 0")),
-                None => None,
-            };
-            Ok(py.detach(|| self.wait_inner(t)))
-        })
+        guard(|| self.task.wait(py, timeout))
     }
 
     /// Espera y devuelve las cajas: lista de dicts con `x0`, `y0`, `x1`, `y1`
     /// (píxeles del ráster), `score` y `class`.
     fn result<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         guard(|| {
-            py.detach(|| self.wait_inner(None));
-            let r = self
-                .state
-                .result
-                .lock()
-                .map_err(|_| InternalError::new_err("estado de la detección envenenado"))?;
-            match &*r {
-                Some(Ok(v)) => {
-                    let out = PyList::empty(py);
-                    for b in v {
-                        let d = PyDict::new(py);
-                        d.set_item("x0", b.x0)?;
-                        d.set_item("y0", b.y0)?;
-                        d.set_item("x1", b.x1)?;
-                        d.set_item("y1", b.y1)?;
-                        d.set_item("score", b.score)?;
-                        d.set_item("class", b.class)?;
-                        out.append(d)?;
-                    }
-                    Ok(out)
+            self.task.result(py, |v| {
+                let out = PyList::empty(py);
+                for b in v {
+                    let d = PyDict::new(py);
+                    d.set_item("x0", b.x0)?;
+                    d.set_item("y0", b.y0)?;
+                    d.set_item("x1", b.x1)?;
+                    d.set_item("y1", b.y1)?;
+                    d.set_item("score", b.score)?;
+                    d.set_item("class", b.class)?;
+                    out.append(d)?;
                 }
-                Some(Err(e)) => Err(to_py(e.duplicate())),
-                None => Err(InternalError::new_err("la detección no terminó")),
-            }
+                Ok(out)
+            })
         })
     }
 
@@ -1202,15 +1251,8 @@ impl DetectJob {
             "DetectJob(parches {}/{}, terminado={})",
             self.state.done.load(Ordering::Relaxed),
             self.state.total.load(Ordering::Relaxed),
-            self.finished()
+            self.task.finished()
         )
-    }
-}
-
-impl Drop for DetectJob {
-    fn drop(&mut self) {
-        // Soltar el objeto sin esperar cancela, como en `Job`.
-        self.cancel.cancel();
     }
 }
 
@@ -1263,69 +1305,302 @@ fn detect_trees(
         let state = Arc::new(DetectState {
             done: AtomicUsize::new(0),
             total: AtomicUsize::new(0),
-            result: Mutex::new(None),
         });
-        let cancel = CancelToken::new();
-        let (st, eng, cn) = (Arc::clone(&state), Arc::clone(&engine), cancel.clone());
-        let thread = std::thread::Builder::new()
-            .name("florast-detect".into())
-            .spawn(move || {
-                let run = || -> Result<Vec<florast_ml::Detection>, FloRastError> {
-                    let weights = std::fs::metadata(&model)
-                        .map_err(|e| FloRastError::io(&model, e))?
-                        .len();
-                    let budget = eng.memory_budget();
-                    let _w = budget.try_reserve(2 * weights).ok_or_else(|| {
-                        FloRastError::OutOfMemory {
-                            needed: 2 * weights,
-                            context: "los pesos del detector: aumente el límite de memoria"
-                                .into(),
-                        }
-                    })?;
-                    let net = florast_ml::RetinaNetModel::load_safetensors(1, &model)?;
-                    let ctx = florast_core::SourceCtx {
-                        cache: eng.tile_cache(),
-                        compute: eng.compute(),
-                        budget,
-                    };
-                    eng.io_handle().block_on(async {
-                        let src = florast_io::CogSource::open(
-                            &raster,
-                            &florast_io::StoreOptions::default(),
-                        )
+        let (st, eng) = (Arc::clone(&state), Arc::clone(&engine));
+        let task = Background::spawn("florast-detect", move |cancel| {
+            let weights = std::fs::metadata(&model)
+                .map_err(|e| FloRastError::io(&model, e))?
+                .len();
+            let budget = eng.memory_budget();
+            let _w = budget
+                .try_reserve(2 * weights)
+                .ok_or_else(|| FloRastError::OutOfMemory {
+                    needed: 2 * weights,
+                    context: "los pesos del detector: aumente el límite de memoria".into(),
+                })?;
+            let net = florast_ml::RetinaNetModel::load_safetensors(1, &model)?;
+            let ctx = florast_core::SourceCtx {
+                cache: eng.tile_cache(),
+                compute: eng.compute(),
+                budget,
+            };
+            eng.io_handle().block_on(async {
+                let src =
+                    florast_io::CogSource::open(&raster, &florast_io::StoreOptions::default())
                         .await?;
-                        let spec = florast_core::BlockSource::spec(&src).clone();
-                        let det = net
-                            .detect_raster_progress(&src, &opts, &ctx, &cn, &|d, t| {
-                                st.done.store(d, Ordering::Relaxed);
-                                st.total.store(t, Ordering::Relaxed);
-                            })
-                            .await?;
-                        if let Some(out) = &output {
-                            let g = florast_ml::to_geojson(
-                                &det,
-                                &spec.transform,
-                                &spec.crs,
-                                std::slice::from_ref(&label),
-                            );
-                            std::fs::write(out, g).map_err(|e| FloRastError::io(out, e))?;
-                        }
-                        Ok(det)
+                let spec = florast_core::BlockSource::spec(&src).clone();
+                let det = net
+                    .detect_raster_progress(&src, &opts, &ctx, cancel, &|d, t| {
+                        st.done.store(d, Ordering::Relaxed);
+                        st.total.store(t, Ordering::Relaxed);
                     })
-                };
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
-                    .unwrap_or_else(|_| {
-                        Err(FloRastError::internal("la detección terminó con un panic"))
-                    });
-                if let Ok(mut slot) = st.result.lock() {
-                    *slot = Some(r);
+                    .await?;
+                if let Some(out) = &output {
+                    let g = florast_ml::to_geojson(
+                        &det,
+                        &spec.transform,
+                        &spec.crs,
+                        std::slice::from_ref(&label),
+                    );
+                    std::fs::write(out, g).map_err(|e| FloRastError::io(out, e))?;
                 }
+                Ok(det)
             })
-            .map_err(|e| InternalError::new_err(format!("no se pudo crear el hilo: {e}")))?;
+        })?;
         Ok(DetectJob {
             state,
-            cancel,
-            thread: Mutex::new(Some(thread)),
+            task,
+            _engine: engine,
+        })
+    })
+}
+
+/// Avance de un entrenamiento.
+#[derive(Default)]
+struct TrainState {
+    stage: &'static str,
+    done: usize,
+    total: usize,
+    epochs: Vec<florast_ml::EpochReport>,
+}
+
+fn class_metrics<'py>(
+    py: Python<'py>,
+    names: &[String],
+    m: &[florast_ml::ClassMetrics],
+) -> PyResult<Bound<'py, PyDict>> {
+    let out = PyDict::new(py);
+    for (n, c) in names.iter().zip(m) {
+        let d = PyDict::new(py);
+        d.set_item("iou", c.iou)?;
+        d.set_item("f1", c.f1)?;
+        d.set_item("precision", c.precision)?;
+        d.set_item("recall", c.recall)?;
+        d.set_item("pixels", c.support)?;
+        out.set_item(n, d)?;
+    }
+    Ok(out)
+}
+
+fn epoch_dict<'py>(py: Python<'py>, e: &florast_ml::EpochReport) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("epoch", e.epoch)?;
+    d.set_item("train_loss", e.train_loss)?;
+    d.set_item("val_mean_iou", e.val_mean_iou)?;
+    d.set_item("seconds", e.seconds)?;
+    Ok(d)
+}
+
+/// Entrenamiento en segundo plano (ver `train_segmenter`). Se usa como
+/// `Job`: `progress()`, `cancel()`, `done`, `wait(timeout)` y `result()`.
+#[pyclass(frozen, module = "florast")]
+struct TrainJob {
+    state: Arc<Mutex<TrainState>>,
+    task: Background<florast_ml::FitReport>,
+    _engine: Arc<CoreEngine>,
+}
+
+#[pymethods]
+impl TrainJob {
+    /// `stage`, `fraction` (0 a 1) y `epochs`: una entrada por época
+    /// terminada, con `epoch`, `train_loss`, `val_mean_iou` y `seconds`.
+    fn progress<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        guard(|| {
+            let s = self.state.lock().map_err(poisoned)?;
+            let d = PyDict::new(py);
+            d.set_item("stage", s.stage)?;
+            d.set_item("fraction", s.done as f64 / s.total.max(1) as f64)?;
+            let e = PyList::empty(py);
+            for r in &s.epochs {
+                e.append(epoch_dict(py, r)?)?;
+            }
+            d.set_item("epochs", e)?;
+            Ok(d)
+        })
+    }
+
+    /// Pide cancelar (se detiene antes del lote siguiente). El mejor modelo
+    /// guardado hasta entonces queda en disco.
+    fn cancel(&self) {
+        self.task.cancel.cancel();
+    }
+
+    /// `True` si terminó (bien, con error o cancelado).
+    #[getter]
+    fn done(&self) -> bool {
+        self.task.finished()
+    }
+
+    /// Espera hasta `timeout` segundos (o sin límite) con el GIL liberado.
+    #[pyo3(signature = (timeout=None))]
+    fn wait(&self, py: Python<'_>, timeout: Option<f64>) -> PyResult<bool> {
+        guard(|| self.task.wait(py, timeout))
+    }
+
+    /// Espera y devuelve `classes`, `epoch` (la del modelo guardado),
+    /// `epochs`, `chips` (`train`, `val`, `test`) y `test`: las métricas de
+    /// cada clase en los chips de prueba, o `None` si no hay.
+    fn result<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        guard(|| {
+            self.task.result(py, |r| {
+                let d = PyDict::new(py);
+                d.set_item("classes", PyList::new(py, &r.info.classes)?)?;
+                d.set_item("epoch", r.epoch)?;
+                let e = PyList::empty(py);
+                for x in &r.epochs {
+                    let one = epoch_dict(py, x)?;
+                    if let Some(v) = &x.val {
+                        one.set_item("val", class_metrics(py, &r.info.classes, v)?)?;
+                    }
+                    e.append(one)?;
+                }
+                d.set_item("epochs", e)?;
+                let c = PyDict::new(py);
+                for (k, n) in ["train", "val", "test"].iter().zip(r.chips) {
+                    c.set_item(k, n)?;
+                }
+                d.set_item("chips", c)?;
+                match &r.test {
+                    Some(t) => d.set_item("test", class_metrics(py, &r.info.classes, t)?)?,
+                    None => d.set_item("test", py.None())?,
+                }
+                Ok(d)
+            })
+        })
+    }
+
+    fn __repr__(&self) -> String {
+        format!("TrainJob(terminado={})", self.task.finished())
+    }
+}
+
+/// Una imagen de `train_segmenter`: `(ráster, etiquetas)` o
+/// `(ráster, etiquetas, "train" | "val" | "test")`.
+#[derive(FromPyObject)]
+enum TrainImage {
+    Split(String, PathBuf, String),
+    Auto(String, PathBuf),
+}
+
+impl TrainImage {
+    fn parse(self) -> PyResult<florast_ml::FitImage> {
+        let (raster, labels, split) = match self {
+            TrainImage::Auto(r, l) => (r, l, None),
+            TrainImage::Split(r, l, s) => {
+                use florast_ml::Split::{Test, Train, Val};
+                let sp = [Train, Val, Test]
+                    .into_iter()
+                    .find(|x| x.name() == s)
+                    .ok_or_else(|| {
+                        PyValueError::new_err(format!(
+                            "división desconocida '{s}': use \"train\", \"val\" o \"test\""
+                        ))
+                    })?;
+                (r, l, Some(sp))
+            }
+        };
+        Ok(florast_ml::FitImage {
+            raster,
+            labels,
+            split,
+        })
+    }
+}
+
+/// Entrena un modelo de segmentación (U-Net) con sus propias imágenes y
+/// polígonos GeoJSON, en CPU y en Rust, y lo guarda en `output`
+/// (`.safetensors`), listo para `segment`. Vuelve de inmediato con un
+/// `TrainJob`.
+///
+/// `images`: lista de `(ráster, etiquetas)`; cada imagen se reparte por
+/// bloques de `block` píxeles entre entrenamiento, validación y prueba. O
+/// `(ráster, etiquetas, "train" | "val" | "test")` en todas, para decidirlo a
+/// mano. `class_property` es el atributo con la clase; sin él hay una sola,
+/// `"objeto"`. La clase 0 es siempre `"fondo"`.
+///
+/// Con `resnet=18` o `34` el encoder es una ResNet. `init` parte de un
+/// modelo FloRast de la misma forma (ajuste fino) o, con `resnet`, de un
+/// encoder preentrenado.
+#[pyfunction]
+#[pyo3(signature = (
+    images, output, *, class_property=None, resnet=None, base=16, depth=3, init=None,
+    chip=128, stride=None, block=None, val_fraction=0.2, test_fraction=0.2,
+    keep_unlabeled=1.0, epochs=20, batch=4, lr=1e-3, class_weights=None, seed=0, engine=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn train_segmenter(
+    py: Python<'_>,
+    images: Vec<TrainImage>,
+    output: PathBuf,
+    class_property: Option<String>,
+    resnet: Option<usize>,
+    base: usize,
+    depth: usize,
+    init: Option<PathBuf>,
+    chip: usize,
+    stride: Option<usize>,
+    block: Option<usize>,
+    val_fraction: f64,
+    test_fraction: f64,
+    keep_unlabeled: f64,
+    epochs: usize,
+    batch: usize,
+    lr: f64,
+    class_weights: Option<Vec<f32>>,
+    seed: u64,
+    engine: Option<&Bound<'_, Engine>>,
+) -> PyResult<TrainJob> {
+    guard(|| {
+        let images = images
+            .into_iter()
+            .map(TrainImage::parse)
+            .collect::<PyResult<Vec<_>>>()?;
+        let engine = match engine {
+            Some(e) => Arc::clone(&e.get().inner),
+            None => default_engine(py)?,
+        };
+        let opts = florast_ml::FitOptions {
+            arch: match resnet {
+                Some(n) => florast_ml::Arch::ResUNet(n),
+                None => florast_ml::Arch::UNet { base, depth },
+            },
+            class_property,
+            init,
+            chip,
+            stride: stride.unwrap_or((chip / 2).max(1)),
+            block: block.unwrap_or(chip.saturating_mul(4)),
+            val_fraction,
+            test_fraction,
+            keep_unlabeled,
+            epochs,
+            batch,
+            lr,
+            class_weights,
+            seed,
+        };
+        let state = Arc::new(Mutex::new(TrainState::default()));
+        let (st, eng) = (Arc::clone(&state), Arc::clone(&engine));
+        let task = Background::spawn("florast-train", move |cancel| {
+            florast_ml::fit_segmenter(
+                &images,
+                &output,
+                &opts,
+                eng.io_handle(),
+                eng.memory_budget(),
+                cancel,
+                &|p| {
+                    let Ok(mut s) = st.lock() else { return };
+                    match p {
+                        florast_ml::FitProgress::Stage(n) => s.stage = n,
+                        florast_ml::FitProgress::Chips(d, t) => (s.done, s.total) = (d, t),
+                        florast_ml::FitProgress::Epoch(e) => s.epochs.push(e.clone()),
+                    }
+                },
+            )
+        })?;
+        Ok(TrainJob {
+            state,
+            task,
             _engine: engine,
         })
     })
@@ -1348,6 +1623,8 @@ fn _florast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(lidar_to_raster, m)?)?;
     m.add_function(wrap_pyfunction!(super_resolve, m)?)?;
     m.add_class::<DetectJob>()?;
+    m.add_class::<TrainJob>()?;
+    m.add_function(wrap_pyfunction!(train_segmenter, m)?)?;
     m.add_function(wrap_pyfunction!(segment, m)?)?;
     m.add_function(wrap_pyfunction!(detect_trees, m)?)?;
     m.add_function(wrap_pyfunction!(model_info, m)?)?;

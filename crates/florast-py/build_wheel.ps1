@@ -9,6 +9,9 @@ param(
 # "Continue": en PowerShell 5.1, "Stop" convierte los avisos de cargo (stderr) en errores.
 $ErrorActionPreference = "Continue"
 $root = Resolve-Path "$PSScriptRoot\..\.."
+# Una ruta relativa vale desde la carpeta de quien llama, no desde la del crate
+# (abajo se cambia de carpeta para maturin).
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 & cargo build --release -q -p florast-worker --manifest-path "$root\Cargo.toml"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

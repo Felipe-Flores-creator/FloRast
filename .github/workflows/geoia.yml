@@ -63,7 +63,7 @@ jobs:
         run: |
           python -m pip install "maturin>=1.16,<2"
           .\crates\florast-py\build_wheel.ps1 -Maturin maturin -Python python -Out wheels
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=florast-py::no se pudo construir el wheel"; exit 1 }
           python -m pip install --target pyt (Get-ChildItem wheels\*.whl).FullName
           python -I -X utf8 crates\florast-py\tests\test_api.py pyt GeoIA
           if ($LASTEXITCODE -ne 0) { Write-Output "::error title=florast-py::fallaron las pruebas GeoIA de Python"; exit 1 }

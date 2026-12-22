@@ -44,6 +44,11 @@ Superresolución de Sentinel-2 con aprendizaje automático (a 10, 5 o 2,5 m)::
 Elija ``resolution=10``, ``5`` o ``2.5``. Con ``index``, la salida es el índice
 en alta resolución (5 m por defecto): ``index="ndvi"`` o ``index=["nbr", "ndmi"]``
 
+Entrenar un modelo con sus imágenes y polígonos GeoJSON, y luego usarlo::
+
+    t = florast.train_segmenter([("orto.tif", "copas.geojson")], "copas.safetensors")
+    print(t.result()["test"])     # métricas en zonas que la red no vio
+
 Segmentación con un modelo propio (U-Net entrenada con FloRast o con PyTorch)::
 
     print(florast.model_info("copas.safetensors"))
@@ -75,6 +80,7 @@ from ._florast import (
     NetworkError,
     NotFoundError,
     OutOfMemoryError,
+    TrainJob,
     UnsupportedError,
     composite,
     detect_trees,
@@ -83,6 +89,7 @@ from ._florast import (
     mosaic,
     segment,
     super_resolve,
+    train_segmenter,
     version,
     zonal_stats,
 )
@@ -124,6 +131,7 @@ __all__ = [
     "NetworkError",
     "NotFoundError",
     "OutOfMemoryError",
+    "TrainJob",
     "UnsupportedError",
     "composite",
     "detect_trees",
@@ -133,6 +141,7 @@ __all__ = [
     "read_zonal_csv",
     "segment",
     "super_resolve",
+    "train_segmenter",
     "version",
     "zonal_stats",
 ]

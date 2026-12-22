@@ -1018,7 +1018,7 @@ GIL liberado en las esperas y cancelación al soltarlo). Usa el presupuesto, la
 caché y el runtime de E/S del `Engine`, y reserva 2 × los pesos. El wheel
 incluye ahora `florast-ml` con `nn` (burn). CI GeoIA: construye el wheel y
 corre `test_api.py GeoIA` (errores claros sin modelo; sin red). Entrenar desde
-Python queda pendiente.
+Python: ver el registro del 2026-12-22.
 
 **Fase 6 (documentación).** Guía de uso §4.12–4.13 (ES y EN) y límites
 actualizados. El PDF de la guía no se regeneró.
@@ -1029,3 +1029,25 @@ PyTorch 6e-8. Prueba 05 (FloRast_pruebas 6ee9d52): **688 de 688 cajas
 idénticas a DeepForest 2.1.0** (borde máx 6e-5 px, puntaje 9e-7); ambos 420
 aciertos de 592 (precisión 0,61, exhaustividad 0,71, IoU ≥ 0,4). FloRast 98 s
 frente a 25 s de PyTorch en 4 vCPU (pendiente optimizar); RSS pico 283 MiB.
+
+**Registro del 2026-12-22.**
+
+- *CI de la fase 5 (72e3a33, a9e2cd5): falló* el paso del wheel, no las redes. `build_wheel.ps1` cambia de carpeta
+  antes de llamar a maturin, y con `-Out wheels` relativo el wheel quedaba en `crates/florast-py/wheels`.
+  Ahora la ruta se resuelve desde la carpeta de quien llama (comprobado con programas de reemplazo). Las pruebas
+  GeoIA de Python aún **no se han ejecutado nunca**.
+- *Entrenar desde Python*: `fit.rs` (`fit_segmenter`) hace el camino completo (abrir, dividir por bloques,
+  normalizar con los chips de entrenamiento, entrenar, guardar el mejor, medir en prueba) y
+  `florast.train_segmenter` lo expone como `TrainJob`. `DetectJob` y `TrainJob` comparten `Background`.
+  `DetectJob.done` pasa a ser propiedad, como en `Job`. Pruebas en `test_api.py` (entrenar → segmentar → ajuste
+  fino, cancelación, errores). **No verificado:** solo pasó clippy; falta la CI.
+- *Prueba 04 v2* (FloRast 21b1d3e, 25 épocas en 83 min): la ResNet-18 preentrenada **no mejora** a la U-Net simple:
+  IoU de copa 0,43 frente a 0,45 de la v1 y 0,42 de ExG. La mejor época en validación fue la primera; después la
+  pérdida de entrenamiento baja (0,54 → 0,23) y la validación empeora (IoU 0,64 → 0,27): sobreajuste con 12 fotos.
+  La validación es una sola foto, así que elegir época con ella es muy ruidoso.
+- *Memoria del entrenamiento*, medida al fin: RSS pico 576 MiB frente a una cota `train_bytes` de 1518 MiB
+  (ResNet-18, chips de la prueba 04). La cota es segura, pero 2,6 veces más alta de lo necesario en este caso.
+
+**Deuda de GeoIA:** detección 4 veces más lenta que PyTorch; entrenar detectores; operaciones de GeoIA en
+`florast-worker` (modo aislado); etiquetas COCO, YOLO y de puntos; estado de Adam en los puntos de control; caso B
+(maleza) con un dataset real y caso C (Sentinel-2).
