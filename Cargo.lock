@@ -2695,7 +2695,7 @@ dependencies = [
 
 [[package]]
 name = "florast-bench"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -2712,7 +2712,7 @@ dependencies = [
 
 [[package]]
 name = "florast-core"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "futures",
  "ndarray 0.17.2",
@@ -2726,7 +2726,7 @@ dependencies = [
 
 [[package]]
 name = "florast-io"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "async-tiff",
  "async-trait",
@@ -2749,7 +2749,7 @@ dependencies = [
 
 [[package]]
 name = "florast-lidar"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -2761,7 +2761,7 @@ dependencies = [
 
 [[package]]
 name = "florast-ml"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "burn",
  "florast-core",
@@ -2778,7 +2778,7 @@ dependencies = [
 
 [[package]]
 name = "florast-ops"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -2788,7 +2788,7 @@ dependencies = [
 
 [[package]]
 name = "florast-py"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -2803,7 +2803,7 @@ dependencies = [
 
 [[package]]
 name = "florast-sr"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -2817,7 +2817,7 @@ dependencies = [
 
 [[package]]
 name = "florast-stac"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "bytes",
  "florast-core",
@@ -2834,7 +2834,7 @@ dependencies = [
 
 [[package]]
 name = "florast-vector"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -2848,7 +2848,7 @@ dependencies = [
 
 [[package]]
 name = "florast-warp"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "florast-core",
  "florast-io",
@@ -2861,7 +2861,7 @@ dependencies = [
 
 [[package]]
 name = "florast-worker"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "florast-core",
  "florast-io",

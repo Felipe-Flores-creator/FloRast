@@ -4,14 +4,14 @@ build-backend = "maturin"
 
 [project]
 name = "florast"
-description = "Motor ráster en Rust para imágenes satelitales a gran escala, que no congela ni cierra la aplicación anfitriona (QGIS)"
+description = "Satellite and drone raster processing and GeoAI in Rust, without GDAL or PyTorch: Sentinel-2, zonal statistics, LiDAR, tree detection and segmentation. Motor ráster y GeoIA en español."
 requires-python = ">=3.10"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY.md"]
 authors = [{ name = "Felipe Flores Cuadra", email = "felipe.ignacio.geo@gmail.com" }]
 dynamic = ["version"]
-keywords = ["raster", "satelital", "sentinel-2", "COG", "STAC", "QGIS", "NDVI", "estadisticas zonales", "zonal statistics", "satellite", "super-resolution", "superresolucion", "machine learning"]
+keywords = ["raster", "gis", "geospatial", "remote sensing", "satellite imagery", "sentinel-2", "geotiff", "cog", "stac", "ndvi", "nbr", "burned area", "zonal statistics", "orthomosaic", "drone", "lidar", "super-resolution", "geoai", "deep learning", "image segmentation", "object detection", "tree detection", "deepforest", "qgis", "rust", "teledetección", "percepción remota", "imágenes satelitales", "geoia"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
@@ -22,12 +22,17 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Image Recognition",
 ]
 
 [project.urls]
 Repository = "https://github.com/Felipe-Flores-creator/FloRast"
 Documentation = "https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/GUIA_DE_USO.md"
 "User guide (English)" = "https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md"
+"Pruebas con datos reales / Real-data tests" = "https://github.com/Felipe-Flores-creator/FloRast_pruebas"
+Changelog = "https://github.com/Felipe-Flores-creator/FloRast/releases"
 Issues = "https://github.com/Felipe-Flores-creator/FloRast/issues"
 "Contribuir / Contributing" = "https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.md"
 

@@ -1,0 +1,53 @@
+# Versión publicable: al subir una etiqueta vX.Y.Z construye la wheel en un Windows limpio, la prueba y la deja
+# en una versión (release) de GitHub. A PyPI se sube aparte, a mano.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  wheel:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.95"
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Construir la wheel
+        run: |
+          python -m pip install "maturin>=1.16,<2" twine
+          .\crates\florast-py\build_wheel.ps1 -Maturin maturin -Python python -Out wheels
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=release::no se pudo construir la wheel"; exit 1 }
+      - name: Comprobar versión y ficha
+        run: |
+          $v = "${{ github.ref_name }}".Substring(1)
+          if (-not (Test-Path "wheels\florast-$v-*.whl")) {
+            Write-Output "::error title=release::la wheel no es de la versión $v"; exit 1
+          }
+          python -m twine check --strict (Get-ChildItem wheels\*.whl).FullName
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=release::twine check falló"; exit 1 }
+      - name: Probar la wheel instalada
+        run: |
+          python -m pip install --target pyt (Get-ChildItem wheels\*.whl).FullName
+          python -I -X utf8 crates\florast-py\tests\test_api.py pyt 2>&1 | Tee-Object -FilePath test.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Select-String -Path test.log -Pattern "^(FAIL|ERROR|\w*Error)" | Select-Object -First 8 |
+              ForEach-Object { Write-Output "::error title=release::$($_.Line)" }
+          }
+          exit $code
+      - name: Publicar la versión en GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $whl = (Get-ChildItem wheels\*.whl).FullName
+          gh release create "${{ github.ref_name }}" $whl --title "FloRast ${{ github.ref_name }}" --notes-file docs/releases/${{ github.ref_name }}.md

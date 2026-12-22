@@ -1065,5 +1065,5 @@ historia); se entrenan la FPN y las cabezas con Adam, un chip por paso. Pérdida
 (focal α 0,25 γ 2, L1, umbrales 0,4/0,5 con rescate de baja calidad), comparadas en `torch_ref.rs`. Con otro número
 de clases, la capa que clasifica parte de cero. Se mide mAP, precisión y exhaustividad del modelo de partida
 (época 0) y de cada época, y se guarda solo lo que mejora. Metadatos `arch = "retinanet"`, con `min_size`.
-**No verificado:** solo clippy y pruebas pequeñas sin red; faltan la CI, la memoria real y una prueba con datos
-reales.
+CI en verde (2941567): pérdida igual a torchvision (diferencia relativa máxima 2,1e-7) y pruebas de Python
+completas. **No verificado:** la memoria real y una prueba con datos reales (prueba 06, en curso).

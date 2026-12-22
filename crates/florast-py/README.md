@@ -10,7 +10,10 @@ las reproyecta a una grilla común (aunque crucen zonas UTM), calcula un índice
 máscara de nubes y lo resume en el tiempo (mediana, media, percentiles…). Todo por bloques,
 dentro de un límite de memoria fijo y con cancelación en milisegundos. No necesita GDAL.
 
-Estado: **0.0.5, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
+También hace **estadísticas zonales, mosaicos de ortofotos de dron, LiDAR (LAS/LAZ) a DSM y DTM,
+superresolución de Sentinel-2 y GeoIA**: detección de árboles, segmentación y entrenamiento de modelos propios.
+
+Estado: **0.0.6, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
 
 ## Instalación
 
@@ -91,6 +94,34 @@ escenas reales. Medido en zonas que no vieron, frente a la ampliación común (c
 verde, azul e infrarrojo) la ganancia es de 0 a 4 %. El detalle añadido es una estimación, no una medición: el
 promedio de cada píxel original se conserva.
 
+## GeoIA: etiquetar, entrenar, segmentar y detectar
+
+Todo el flujo dentro de FloRast, en Rust y en CPU: **sin PyTorch, sin GDAL y sin tarjeta gráfica**.
+
+```python
+# 1. Etiquetar: FloRast propone las copas y usted las corrige en QGIS.
+florast.detect_trees("orto.tif", "deepforest.safetensors", "copas.geojson", shape="ellipse").result()
+
+# 2. Entrenar con sus imágenes y polígonos, y segmentar otra imagen.
+florast.train_segmenter([("orto.tif", "copas.geojson")], "copas.safetensors").result()
+florast.segment("otra_orto.tif", "copas.safetensors", "copas_clases.tif").result()
+
+# 3. O ajustar el detector a sus objetos (pinos, palmas, plantas…) y usarlo.
+florast.train_detector([("orto.tif", "pinos.geojson")], "pinos.safetensors",
+                       "deepforest.safetensors").result()
+florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos.geojson").result()
+```
+
+![Área quemada en Penco y Concepción, Chile, segmentada con FloRast](https://raw.githubusercontent.com/Felipe-Flores-creator/FloRast_pruebas/main/resultados/area_quemada_penco/2_penco_lirquen.png)
+
+*Incendio de Penco y Concepción (Chile, enero de 2026): red entrenada con FloRast en otro incendio y aplicada
+aquí con Sentinel-2. IoU de 0,66 frente al mapa de Copernicus; un umbral de dNBR da 0,65.*
+
+Los pesos de DeepForest (licencia MIT, unos 130 MB) se bajan aparte: ver la
+[guía de uso](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/GUIA_DE_USO.md). Entrenar en CPU es
+lento y con pocos datos la mejora puede ser chica. Pruebas con datos reales y sus límites:
+[FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas).
+
 ## Memoria y velocidad
 
 ```python
@@ -147,7 +178,10 @@ FloRast searches a STAC catalog for Sentinel-2 scenes, reads them piece by piece
 cloud mask and summarises it over time (median, mean, percentiles…). Everything runs block by
 block, within a fixed memory limit and with millisecond cancellation. No GDAL required.
 
-Status: **0.0.5, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
+It also does **zonal statistics, drone orthomosaic mosaicking, LiDAR (LAS/LAZ) to DSM and DTM, Sentinel-2
+super-resolution and GeoAI**: tree detection, image segmentation and training of your own models.
+
+Status: **0.0.6, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
 
 ```
 pip install florast
@@ -225,6 +259,34 @@ Measured on areas they never saw, against ordinary (cubic) enlargement: 20 m ban
 error**; NBR at 5 m, **21 to 36 % less**; NDVI at 5 m, **9 to 22 % less**. At 2.5 m (red, green, blue and near
 infrared only) the gain is 0 to 4 %. The added detail is an estimate, not a measurement: the average of each
 original pixel is preserved.
+
+### GeoAI: label, train, segment and detect
+
+The whole workflow inside FloRast, in Rust and on the CPU: **no PyTorch, no GDAL and no graphics card**.
+
+```python
+# 1. Label: FloRast proposes the tree crowns and you correct them in QGIS.
+florast.detect_trees("ortho.tif", "deepforest.safetensors", "crowns.geojson", shape="ellipse").result()
+
+# 2. Train on your own images and polygons, then segment another image.
+florast.train_segmenter([("ortho.tif", "crowns.geojson")], "crowns.safetensors").result()
+florast.segment("other_ortho.tif", "crowns.safetensors", "crown_classes.tif").result()
+
+# 3. Or adapt the detector to your objects (pines, palms, plants…) and use it.
+florast.train_detector([("ortho.tif", "pines.geojson")], "pines.safetensors",
+                       "deepforest.safetensors").result()
+florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines.geojson").result()
+```
+
+![Burned area in Penco and Concepción, Chile, segmented with FloRast](https://raw.githubusercontent.com/Felipe-Flores-creator/FloRast_pruebas/main/resultados/area_quemada_penco/2_penco_lirquen.png)
+
+*Penco and Concepción wildfire (Chile, January 2026): a network trained with FloRast on another fire and applied
+here to Sentinel-2. IoU of 0.66 against the Copernicus map; a dNBR threshold gives 0.65.*
+
+The DeepForest weights (MIT license, about 130 MB) are downloaded separately: see the
+[user guide](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md). Training on a CPU is
+slow, and with little data the gain can be small. Tests on real data, with their limits:
+[FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas).
 
 ### Memory and speed
 

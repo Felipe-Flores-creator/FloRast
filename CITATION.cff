@@ -1,7 +1,18 @@
 cff-version: 1.2.0
 message: "Si usa FloRast, cítelo así. / If you use FloRast, please cite it as below."
 title: "FloRast"
-abstract: "Motor ráster en Rust para imágenes satelitales a gran escala, con memoria acotada."
+version: 0.0.6
+abstract: "Motor ráster y GeoIA en Rust para Python: imágenes satelitales y de dron con memoria acotada, sin GDAL ni PyTorch. / Raster engine and GeoAI in Rust for Python: satellite and drone imagery with bounded memory, without GDAL or PyTorch."
+keywords:
+  - raster
+  - remote sensing
+  - GeoAI
+  - Sentinel-2
+  - LiDAR
+  - tree detection
+  - image segmentation
+  - Rust
+  - Python
 type: software
 authors:
   - given-names: Felipe

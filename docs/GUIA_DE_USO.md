@@ -6,7 +6,7 @@ Esta guía explica cómo usar FloRast como **librería de Python**: desde un scr
 Python o un notebook (Jupyter, VS Code), sin QGIS. Incluye **todos los comandos** de la librería,
 con sus opciones, y recetas listas para copiar.
 
-Versión de FloRast: 0.0.5. Todos los ejemplos de esta guía se probaron con el paquete instalado con
+Versión de FloRast: 0.0.6. Todos los ejemplos de esta guía se probaron con el paquete instalado con
 `pip` en un entorno limpio. El mosaico, LiDAR y los GeoTIFF por franjas necesitan la versión 0.0.3 o
 posterior.
 
@@ -41,7 +41,7 @@ línea) y la tercera instala FloRast. Para comprobar que quedó instalado:
 python -c "import florast; print(florast.__version__)"
 ```
 
-Debe mostrar el número de versión, por ejemplo `0.0.5`.
+Debe mostrar el número de versión, por ejemplo `0.0.6`.
 
 Otros comandos útiles:
 
@@ -530,7 +530,7 @@ cajas = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 ### 4.14 `florast.train_segmenter`: entrenar un modelo con sus datos
 
 Entrena una U-Net con sus imágenes y sus polígonos, en CPU y sin PyTorch. El archivo que guarda sirve
-directamente para `florast.segment`. Está en el repositorio, todavía no en la versión 0.0.5 de PyPI.
+directamente para `florast.segment`. Necesita la versión 0.0.6 o posterior.
 
 **Cómo etiquetar en QGIS:**
 
@@ -588,7 +588,7 @@ florast.segment("otra_orto.tif", "copas.safetensors", "copas_clases.tif").result
 
 Ajusta el detector de árboles a sus objetos (pinos, palmas, plantas…) con sus fotos y polígonos. Parte de los
 pesos de DeepForest (ver 4.13) o de otro detector de FloRast, y sirve para `florast.detect_objects`, que es la misma
-función que `detect_trees`. Está en el repositorio, todavía no en la versión 0.0.5 de PyPI.
+función que `detect_trees`. Necesita la versión 0.0.6 o posterior.
 
 ```python
 t = florast.train_detector([("orto.tif", "pinos.geojson")], "pinos.safetensors", "model.safetensors",
