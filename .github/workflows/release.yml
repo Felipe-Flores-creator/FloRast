@@ -36,7 +36,7 @@ jobs:
           python -m twine check --strict (Get-ChildItem wheels\*.whl).FullName
           if ($LASTEXITCODE -ne 0) { Write-Output "::error title=release::twine check falló"; exit 1 }
           # PyPI rechaza (error 400) los nombres de enlace de más de 32 caracteres; twine check no lo ve.
-          python -c "import glob,sys,zipfile,email; z=zipfile.ZipFile(glob.glob('wheels/*.whl')[0]); m=email.message_from_bytes(z.read(next(n for n in z.namelist() if n.endswith('/METADATA')))); bad=[u for u in m.get_all('Project-URL') if len(u.split(',')[0])>32]; print(bad); sys.exit(bool(bad) or len(m['Summary'])>512)"
+          python -c "import glob,sys,zipfile,email; z=zipfile.ZipFile(glob.glob('wheels/*.whl')[0]); m=email.message_from_bytes(z.read(next(n for n in z.namelist() if n.endswith('/METADATA')))); bad=[u for u in m.get_all('Project-URL') if len(u.split(',')[0])>32]; print(bad); sys.exit(bool(bad) or len(str(m['Summary']))>512)"
           if ($LASTEXITCODE -ne 0) { Write-Output "::error title=release::la ficha no cumple los límites de PyPI"; exit 1 }
       - name: Probar la wheel instalada
         run: |
