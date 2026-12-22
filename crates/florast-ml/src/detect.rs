@@ -156,6 +156,167 @@ pub fn decode(anchor: [f32; 4], rel: [f32; 4]) -> [f32; 4] {
     [pcx - 0.5 * pw, pcy - 0.5 * ph, pcx + 0.5 * pw, pcy + 0.5 * ph]
 }
 
+/// Regresión `(dx, dy, dw, dh)` que lleva `anchor` a `b` (la inversa de
+/// [`decode`]).
+pub fn encode(anchor: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let (w, h) = (anchor[2] - anchor[0], anchor[3] - anchor[1]);
+    let (gw, gh) = (b[2] - b[0], b[3] - b[1]);
+    [
+        (b[0] + 0.5 * gw - anchor[0] - 0.5 * w) / w,
+        (b[1] + 0.5 * gh - anchor[1] - 0.5 * h) / h,
+        (gw / w).ln(),
+        (gh / h).ln(),
+    ]
+}
+
+/// Papel de un ancla al entrenar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Match {
+    /// Debe encontrar el objeto con ese índice.
+    Object(usize),
+    /// Fondo.
+    Background,
+    /// IoU dudoso: no cuenta en la pérdida.
+    Ignore,
+}
+
+/// Asigna cada ancla a un objeto, como el `Matcher` de RetinaNet en
+/// torchvision: IoU ≥ 0,5 con su mejor objeto = objeto; < 0,4 = fondo; entre
+/// ambos no cuenta. Además, las anclas con el mayor IoU de cada objeto se
+/// quedan con su mejor objeto aunque no lleguen a 0,5, para que ninguno
+/// quede sin ancla.
+pub fn match_anchors(anchors: &[[f32; 4]], boxes: &[[f32; 4]]) -> Vec<Match> {
+    let area = |b: &[f32; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+    let iou = |a: &[f32; 4], b: &[f32; 4]| {
+        let w = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0);
+        let h = (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+        let i = w * h;
+        i / (area(a) + area(b) - i)
+    };
+    let mut top = vec![0f32; boxes.len()];
+    let best: Vec<(usize, f32)> = anchors
+        .iter()
+        .map(|a| {
+            let mut m = (0, 0f32);
+            for (j, b) in boxes.iter().enumerate() {
+                let v = iou(a, b);
+                if v > m.1 {
+                    m = (j, v);
+                }
+                if let Some(t) = top.get_mut(j) {
+                    *t = t.max(v);
+                }
+            }
+            m
+        })
+        .collect();
+    anchors
+        .iter()
+        .zip(best)
+        .map(|(a, (j, v))| {
+            let favourite = || {
+                boxes
+                    .iter()
+                    .zip(&top)
+                    .any(|(b, t)| *t > 0.0 && iou(a, b) == *t)
+            };
+            if v >= 0.5 || (v > 0.0 && favourite()) {
+                Match::Object(j)
+            } else if v < 0.4 {
+                Match::Background
+            } else {
+                Match::Ignore
+            }
+        })
+        .collect()
+}
+
+/// Calidad de las detecciones de un conjunto de imágenes.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct DetectMetrics {
+    /// Precisión media (área bajo la curva precisión–exhaustividad),
+    /// promediada entre las clases con objetos: mAP al IoU pedido.
+    pub map: Option<f64>,
+    /// De lo detectado, cuánto era un objeto.
+    pub precision: Option<f64>,
+    /// De los objetos, cuántos se encontraron.
+    pub recall: Option<f64>,
+    /// Objetos reales.
+    pub objects: usize,
+    /// Detecciones.
+    pub detected: usize,
+}
+
+/// Evalúa `(detecciones, verdad)` de cada imagen con un acierto = IoU ≥
+/// `iou`, misma clase y uno a uno. La precisión media usa todos los puntos de
+/// la curva, con la envolvente decreciente (como VOC desde 2010).
+pub fn evaluate_boxes(
+    images: &[(Vec<Detection>, Vec<Detection>)],
+    classes: usize,
+    iou: f32,
+) -> DetectMetrics {
+    let ratio = |a: usize, b: usize| (b > 0).then(|| a as f64 / b as f64);
+    let (mut aps, mut hits, mut detected, mut objects) = (Vec::new(), 0, 0, 0);
+    for k in 0..classes {
+        // (puntaje, acierto) de todas las imágenes.
+        let mut all: Vec<(f32, bool)> = Vec::new();
+        let mut n = 0;
+        for (pred, truth) in images {
+            let t: Vec<&Detection> = truth.iter().filter(|b| b.class == k).collect();
+            let mut p: Vec<&Detection> = pred.iter().filter(|b| b.class == k).collect();
+            p.sort_by(|a, b| b.score.total_cmp(&a.score));
+            n += t.len();
+            let mut used = vec![false; t.len()];
+            for d in p {
+                let best = t
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| !used[*i])
+                    .map(|(i, t)| (i, d.iou(t)))
+                    .filter(|(_, v)| *v >= iou)
+                    .max_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((i, _)) = best {
+                    used[i] = true;
+                }
+                all.push((d.score, best.is_some()));
+            }
+        }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        hits += all.iter().filter(|x| x.1).count();
+        detected += all.len();
+        objects += n;
+        if n == 0 {
+            continue;
+        }
+        let mut tp = 0;
+        let curve: Vec<(bool, f64)> = all
+            .iter()
+            .enumerate()
+            .map(|(i, (_, hit))| {
+                tp += usize::from(*hit);
+                (*hit, f64::from(tp as u32) / (i + 1) as f64)
+            })
+            .collect();
+        // Cada acierto suma 1/n de exhaustividad con la mejor precisión que
+        // se alcanza desde ahí en adelante.
+        let (mut ap, mut envelope) = (0.0, 0f64);
+        for (hit, p) in curve.iter().rev() {
+            envelope = envelope.max(*p);
+            if *hit {
+                ap += envelope / n as f64;
+            }
+        }
+        aps.push(ap);
+    }
+    DetectMetrics {
+        map: (!aps.is_empty()).then(|| aps.iter().sum::<f64>() / aps.len() as f64),
+        precision: ratio(hits, detected),
+        recall: ratio(hits, objects),
+        objects,
+        detected,
+    }
+}
+
 /// Supresión de no máximos por clase: de mayor a menor puntaje (empates en
 /// el orden de entrada), descarta las cajas con IoU `> thresh` con una ya
 /// aceptada de la misma clase.
@@ -408,6 +569,55 @@ mod tests {
         let area = m.iter().filter(|v| **v == 1).count() as f64;
         assert!((area - std::f64::consts::PI * 200.0).abs() < 20.0, "{area}");
         assert_eq!((m[[30, 30]], m[[21, 11]], m[[39, 49]]), (1, 0, 0));
+    }
+
+    #[test]
+    fn encode_inverts_decode() {
+        let (a, b) = ([10.0, 20.0, 42.0, 52.0], [5.0, 30.0, 25.0, 80.0]);
+        let r = decode(a, encode(a, b));
+        assert!(r.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3), "{r:?}");
+        assert_eq!(encode(a, a), [0.0; 4]);
+    }
+
+    #[test]
+    fn matching_follows_thresholds_and_keeps_every_object() {
+        let objects = [[0.0, 0.0, 10.0, 10.0], [100.0, 100.0, 104.0, 104.0]];
+        let anchors = [
+            [0.0, 0.0, 10.0, 10.0],         // IoU 1
+            [0.0, 0.0, 10.0, 22.0],         // 0,4545: dudosa
+            [0.0, 0.0, 10.0, 30.0],         // 0,33: fondo
+            [96.0, 96.0, 112.0, 112.0],     // 0,0625, pero la mejor del segundo
+            [300.0, 300.0, 310.0, 310.0],   // nada
+        ];
+        use Match::{Background, Ignore, Object};
+        assert_eq!(
+            match_anchors(&anchors, &objects),
+            [Object(0), Ignore, Background, Object(1), Background]
+        );
+        assert_eq!(match_anchors(&anchors, &[]), [Background; 5]);
+    }
+
+    #[test]
+    fn average_precision_by_hand() {
+        let b = |x: f32, score: f32, class| Detection {
+            x0: x,
+            y0: 0.0,
+            x1: x + 10.0,
+            y1: 10.0,
+            score,
+            class,
+        };
+        // Clase 0: acierto, error, acierto sobre 2 objetos → ½·1 + ½·⅔.
+        // Clase 1: 1 objeto sin detectar → 0. Clase 2: sin objetos, no cuenta.
+        let images = [
+            (vec![b(0.0, 0.9, 0), b(50.0, 0.8, 0)], vec![b(0.0, 1.0, 0)]),
+            (vec![b(0.0, 0.7, 0)], vec![b(1.0, 1.0, 0), b(30.0, 1.0, 1)]),
+        ];
+        let m = evaluate_boxes(&images, 3, 0.5);
+        assert!((m.map.unwrap() - (0.5 + 1.0 / 3.0) / 2.0).abs() < 1e-9, "{m:?}");
+        assert_eq!((m.objects, m.detected), (3, 3));
+        assert_eq!((m.precision, m.recall), (Some(2.0 / 3.0), Some(2.0 / 3.0)));
+        assert_eq!(evaluate_boxes(&[], 1, 0.5).map, None);
     }
 
     #[test]

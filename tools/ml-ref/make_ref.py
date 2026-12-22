@@ -88,4 +88,17 @@ anchors.numpy().astype("<f4").tofile(out / "det_anchors.bin")
     "input": list(img.shape), "resized": list(il.image_sizes[0]),
     "padded": list(il.tensors.shape[-2:]), "levels": [list(f.shape[-2:]) for f in feats],
     "anchors": list(anchors.shape)}))
+
+# Pérdida de entrenamiento con cajas de tamaños variados (una diminuta, que
+# solo consigue ancla por la regla de baja calidad), en píxeles rellenados.
+boxes = [[40.0, 60.0, 200.0, 180.0], [300.0, 300.0, 340.0, 390.0], [500.0, 100.0, 509.0, 108.0],
+         [610.0, 420.0, 900.0, 780.0]]
+target = [{"boxes": torch.tensor(boxes), "labels": torch.zeros(len(boxes), dtype=torch.int64)}]
+empty = [{"boxes": torch.zeros((0, 4)), "labels": torch.zeros(0, dtype=torch.int64)}]
+with torch.no_grad():
+    full = det.compute_loss(target, ho, [anchors])
+    none = det.compute_loss(empty, ho, [anchors])
+(out / "det_loss.json").write_text(json.dumps({
+    "boxes": boxes, "class": full["classification"].item(), "bbox": full["bbox_regression"].item(),
+    "empty_class": none["classification"].item(), "empty_bbox": none["bbox_regression"].item()}))
 print("referencia escrita en", out, "torch", torch.__version__)

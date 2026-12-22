@@ -14,18 +14,20 @@ use std::path::Path;
 use burn::module::Module;
 use burn::nn::PaddingConfig2d;
 use burn::nn::conv::{Conv2d, Conv2dConfig};
-use burn::store::{ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore};
-use burn::tensor::activation::relu;
-use burn::tensor::{Device, Tensor, TensorData};
+use burn::store::{BurnToPyTorchAdapter, ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore};
+use burn::tensor::activation::{relu, sigmoid};
+use burn::tensor::{Device, Distribution, Tensor, TensorData};
 use florast_core::{BlockSource, CancelToken, FloRastError, Result, SourceCtx, Window};
 use ndarray::{Array3, ArrayView3};
 
 use crate::chip::read_chip_with;
 use crate::detect::{
-    DetectOptions, Detection, LevelOutput, nms, postprocess, resize_bilinear, resize_shape,
+    DetectOptions, Detection, LevelOutput, Match, anchor_sizes, base_anchors, encode, grid_anchors,
+    match_anchors, nms, postprocess, resize_bilinear, resize_shape,
 };
 use crate::grid::ChipGrid;
-use crate::resnet::{Bottleneck, ResNet, TORCHVISION_KEYS};
+use crate::modelfile::ModelInfo;
+use crate::resnet::{Bottleneck, FLORAST_KEYS, ResNet, TORCHVISION_KEYS};
 use crate::unet::up2;
 
 /// Reglas de nombres (archivo → FloRast).
@@ -37,9 +39,17 @@ pub const KEYS: [(&str, &str); 5] = [
     (r"\.conv\.(\d+)\.0\.", ".conv.${1}."),
 ];
 
+/// Reglas de nombres para guardar (FloRast → torchvision).
+const SAVE_KEYS: [(&str, &str); 4] = [
+    FLORAST_KEYS[0],
+    FLORAST_KEYS[1],
+    (r"\.(inner_blocks|layer_blocks)\.(\d+)\.", ".${1}.${2}.0."),
+    (r"\.conv\.(\d+)\.", ".conv.${1}.0."),
+];
+
 /// Media y desviación de ImageNet (escala 0..1).
-const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
-const STD: [f32; 3] = [0.229, 0.224, 0.225];
+pub(crate) const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+pub(crate) const STD: [f32; 3] = [0.229, 0.224, 0.225];
 /// Anclas por posición.
 const ANCHORS: usize = 9;
 
@@ -105,14 +115,50 @@ fn tower(x: Tensor<4>, convs: &[Conv2d]) -> Tensor<4> {
     convs.iter().fold(x, |x, c| relu(c.forward(x)))
 }
 
-/// Ordena `[1, A·k, h, w]` como `(h, w, A, k)` (el `permute` de torchvision).
-fn flat(x: Tensor<4>, k: usize) -> Result<Vec<f32>> {
+/// Ordena `[1, A·k, h, w]` como `(h, w, A, k)` (el `permute` de torchvision),
+/// una fila por ancla.
+fn rows(x: Tensor<4>, k: usize) -> Tensor<2> {
     let [n, _, h, w] = x.dims();
     x.reshape([n, ANCHORS, k, h * w])
         .permute([0, 3, 1, 2])
-        .into_data()
+        .reshape([n * h * w * ANCHORS, k])
+}
+
+fn values<const D: usize>(x: Tensor<D>) -> Result<Vec<f32>> {
+    x.into_data()
         .try_into_vec::<f32>()
         .map_err(|e| FloRastError::internal(format!("salida de la red: {e:?}")))
+}
+
+/// Salida de un nivel, todavía en tensores: logits y regresión.
+type Raw = (Tensor<4>, Tensor<4>);
+
+impl RetinaNet {
+    /// FPN y cabezas a partir de los mapas `c3`, `c4` y `c5` de la ResNet.
+    fn neck(&self, [c3, c4, c5]: [Tensor<4>; 3]) -> Result<Vec<Raw>> {
+        let fpn = &self.backbone.fpn;
+        let ([i0, i1, i2], [l0, l1, l2]) = (&fpn.inner_blocks[..], &fpn.layer_blocks[..]) else {
+            return Err(FloRastError::internal("FPN incompleta"));
+        };
+        let in5 = i2.forward(c5);
+        let in4 = i1.forward(c4) + up2(in5.clone());
+        let in3 = i0.forward(c3) + up2(in4.clone());
+        let p5 = l2.forward(in5);
+        let p4 = l1.forward(in4);
+        let p3 = l0.forward(in3);
+        let p6 = fpn.extra_blocks.p6.forward(p5.clone());
+        let p7 = fpn.extra_blocks.p7.forward(relu(p6.clone()));
+        let (c, r) = (&self.head.classification_head, &self.head.regression_head);
+        Ok([p3, p4, p5, p6, p7]
+            .into_iter()
+            .map(|p| {
+                (
+                    c.cls_logits.forward(tower(p.clone(), &c.conv)),
+                    r.bbox_reg.forward(tower(p, &r.conv)),
+                )
+            })
+            .collect())
+    }
 }
 
 /// RetinaNet lista para detectar.
@@ -126,10 +172,13 @@ pub struct RetinaNetModel {
 impl RetinaNetModel {
     /// Red con pesos aleatorios para `classes` clases (DeepForest: 1).
     pub fn new(classes: usize) -> Result<Self> {
+        Self::on_device(classes, Device::flex())
+    }
+
+    fn on_device(classes: usize, d: Device) -> Result<Self> {
         if classes == 0 {
             return Err(FloRastError::InvalidInput("se necesita al menos una clase".into()));
         }
-        let d = Device::flex();
         let tower = || (0..4).map(|_| conv(256, 256, 3, 1, &d)).collect::<Vec<_>>();
         let net = RetinaNet {
             backbone: Backbone {
@@ -164,8 +213,21 @@ impl RetinaNetModel {
     /// Carga pesos de DeepForest o de torchvision (`state_dict()` en
     /// safetensors). Falta de un solo tensor = error.
     pub fn load_safetensors(classes: usize, path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref();
-        let mut m = Self::new(classes)?;
+        Ok(Self::load_on(classes, path.as_ref(), Device::flex(), false)?.0)
+    }
+
+    /// Como [`RetinaNetModel::load_safetensors`], en un dispositivo con
+    /// autodiff. Si el archivo es de un modelo con otro número de clases, la
+    /// capa que clasifica empieza de cero; el segundo valor dice si pasó.
+    pub fn load_for_training(classes: usize, path: impl AsRef<Path>) -> Result<(Self, bool)> {
+        Self::load_on(classes, path.as_ref(), Device::flex().autodiff(), true)
+    }
+
+    fn load_on(classes: usize, path: &Path, d: Device, other_classes: bool) -> Result<(Self, bool)> {
+        let mut m = Self::on_device(classes, d)?;
+        if other_classes {
+            m.reset_classifier();
+        }
         let mut store = SafetensorsStore::from_file(path.to_path_buf())
             .with_from_adapter(PyTorchToBurnAdapter)
             .allow_partial(true);
@@ -176,7 +238,19 @@ impl RetinaNetModel {
             .net
             .load_from(&mut store)
             .map_err(|e| FloRastError::InvalidInput(format!("pesos '{}': {e}", path.display())))?;
-        if !r.missing.is_empty() || !r.errors.is_empty() {
+        let head = "head.classification_head.cls_logits.";
+        let mismatch = r
+            .errors
+            .iter()
+            .filter(|e| {
+                matches!(e, burn::store::ApplyError::ShapeMismatch { path, .. } if path.starts_with(head))
+            })
+            .count();
+        let expected = |k: &String| mismatch > 0 && k.starts_with(head);
+        let tolerated = other_classes
+            && mismatch == r.errors.len()
+            && r.missing.iter().all(|m| expected(&m.0));
+        if !tolerated && (!r.missing.is_empty() || !r.errors.is_empty()) {
             return Err(FloRastError::InvalidInput(format!(
                 "pesos '{}' no calzan con una RetinaNet de {classes} clase(s): faltan {:?}; errores {:?}",
                 path.display(),
@@ -184,7 +258,149 @@ impl RetinaNetModel {
                 r.errors
             )));
         }
-        Ok(m)
+        Ok((m, mismatch > 0))
+    }
+
+    /// Capa de clasificación nueva, con el inicio de torchvision: casi todo
+    /// es fondo (probabilidad 0,01), para que la pérdida no explote.
+    fn reset_classifier(&mut self) {
+        let c = &mut self.net.head.classification_head.cls_logits;
+        c.weight = c
+            .weight
+            .clone()
+            .map(|w| w.random_like(Distribution::Normal(0.0, 0.01)));
+        c.bias = c
+            .bias
+            .take()
+            .map(|b| b.map(|b| b.full_like(-(0.99f32 / 0.01).ln())));
+    }
+
+    /// Guarda la red con los nombres de torchvision y los metadatos `info`.
+    /// [`RetinaNetModel::load_safetensors`] la vuelve a leer.
+    pub fn save_safetensors(&self, path: impl AsRef<Path>, info: &ModelInfo) -> Result<()> {
+        let path = path.as_ref();
+        let meta = serde_json::to_string(info)
+            .map_err(|e| FloRastError::internal(format!("metadatos: {e}")))?;
+        let tmp = path.with_extension("safetensors.tmp");
+        let mut store = SafetensorsStore::from_file(tmp.clone())
+            .with_to_adapter(BurnToPyTorchAdapter)
+            .metadata("florast", meta);
+        for (a, b) in SAVE_KEYS {
+            store = store.with_key_remapping(a, b);
+        }
+        self.net
+            .valid()
+            .save_into(&mut store)
+            .map_err(|e| FloRastError::InvalidInput(format!("guardar '{}': {e}", path.display())))?;
+        std::fs::rename(&tmp, path).map_err(|e| FloRastError::io(path, e))
+    }
+
+    /// Copia lista para detectar (sin autodiff).
+    pub fn to_inference(&self) -> Self {
+        Self {
+            net: self.net.valid(),
+            classes: self.classes,
+            device: Device::flex(),
+        }
+    }
+
+    /// Red interna.
+    pub(crate) fn net(&self) -> &RetinaNet {
+        &self.net
+    }
+
+    /// Reemplaza la red interna (tras un paso del optimizador).
+    pub(crate) fn set_net(&mut self, net: RetinaNet) {
+        self.net = net;
+    }
+
+    /// Parámetros de la ResNet-50, que no se entrenan.
+    pub fn num_frozen(&self) -> usize {
+        self.net.backbone.body.num_params()
+    }
+
+    /// Mapas `c3`, `c4` y `c5` de la ResNet, para [`RetinaNetModel::loss`].
+    pub fn features(&self, x: Tensor<4>) -> [Tensor<4>; 3] {
+        let f = self.net.backbone.body.features(x);
+        [f.c3, f.c4, f.c5]
+    }
+
+    /// Pérdida de RetinaNet (la de torchvision) en una imagen: focal
+    /// (α 0,25, γ 2) para la clase y L1 para la caja, ambas divididas por el
+    /// número de anclas con objeto. Devuelve `(clase, caja)`.
+    ///
+    /// `features` son los mapas de [`RetinaNetModel::features`]; vienen de
+    /// afuera y se copian sin su historia, así que la ResNet queda fija.
+    /// `boxes` está en píxeles de la imagen rellenada, `padded` = `(alto,
+    /// ancho)`.
+    pub fn loss(
+        &self,
+        features: [Tensor<4>; 3],
+        padded: (usize, usize),
+        boxes: &[([f32; 4], usize)],
+    ) -> Result<(Tensor<1>, Tensor<1>)> {
+        let k = self.classes;
+        if boxes.iter().any(|(_, c)| *c >= k) {
+            return Err(FloRastError::internal("caja de una clase que no existe"));
+        }
+        let detached = features.map(|f| Tensor::<4>::from_data(f.into_data(), &self.device));
+        let levels = self.net.neck(detached)?;
+        let mut anchors = Vec::new();
+        for ((c, _), size) in levels.iter().zip(anchor_sizes()) {
+            let [_, _, h, w] = c.dims();
+            let step = (padded.0 / h.max(1), padded.1 / w.max(1));
+            anchors.extend(grid_anchors(&base_anchors(&size), h, w, step.0, step.1));
+        }
+        let n = anchors.len();
+        let rects: Vec<[f32; 4]> = boxes.iter().map(|b| b.0).collect();
+        let (mut cls, mut counts) = (vec![0f32; n * k], vec![1f32; n * k]);
+        let (mut reg, mut inside) = (vec![0f32; n * 4], vec![0f32; n * 4]);
+        let mut objects = 0usize;
+        for (i, m) in match_anchors(&anchors, &rects).into_iter().enumerate() {
+            match m {
+                Match::Object(j) => {
+                    objects += 1;
+                    cls[i * k + boxes[j].1] = 1.0;
+                    reg[i * 4..i * 4 + 4].copy_from_slice(&encode(anchors[i], rects[j]));
+                    inside[i * 4..i * 4 + 4].fill(1.0);
+                }
+                Match::Background => {}
+                Match::Ignore => counts[i * k..(i + 1) * k].fill(0.0),
+            }
+        }
+        let t = |v: Vec<f32>, c: usize| {
+            Tensor::<2>::from_data(TensorData::new(v, [n, c]), &self.device)
+        };
+        let (cls, counts, reg, inside) = (t(cls, k), t(counts, k), t(reg, 4), t(inside, 4));
+        let (l, r): (Vec<_>, Vec<_>) = levels
+            .into_iter()
+            .map(|(c, r)| (rows(c, k), rows(r, 4)))
+            .unzip();
+        let (l, r) = (Tensor::cat(l, 0), Tensor::cat(r, 0));
+        // Entropía cruzada binaria a partir de los logits, estable.
+        let ce = relu(l.clone()) - l.clone() * cls.clone() + l.clone().abs().neg().exp().log1p();
+        let p = sigmoid(l);
+        // Probabilidad de la respuesta equivocada (1 − p_t) y peso α.
+        let miss = p.clone() + cls.clone() - p * cls.clone() * 2.0;
+        let alpha = cls * -0.5 + 0.75;
+        let norm = objects.max(1) as f32;
+        let focal = (ce * miss.square() * alpha * counts).sum().div_scalar(norm);
+        let l1 = ((r - reg).abs() * inside).sum().div_scalar(norm);
+        Ok((focal, l1))
+    }
+
+    /// Cota de memoria para entrenar con imágenes de `h × w` ya
+    /// redimensionadas: la ResNet solo infiere; de la FPN y las cabezas se
+    /// guardan las activaciones y sus gradientes. **No medida**.
+    pub fn train_scratch_bytes(h: usize, w: usize) -> u64 {
+        let px: u64 = [8, 16, 32, 64, 128]
+            .map(|s: usize| (h.div_ceil(s) * w.div_ceil(s)) as u64)
+            .iter()
+            .sum();
+        // 16 convoluciones-equivalentes con su relu (dos torres de 4), la FPN,
+        // y una ventana 3×3 desplegada como temporal.
+        let neck = 4 * px * 256 * (2 * (16 + 4) + 2 * 9);
+        Self::scratch_bytes(h, w) + neck
     }
 
     /// Clases.
@@ -213,41 +429,16 @@ impl RetinaNetModel {
     /// Salida cruda de los 5 niveles para un lote de una imagen ya
     /// normalizada `[1, 3, h, w]` (`h`, `w` múltiplos de 32).
     pub fn levels(&self, x: Tensor<4>) -> Result<Vec<LevelOutput>> {
-        let f = self.net.backbone.body.features(x);
-        let fpn = &self.net.backbone.fpn;
-        let (ib, lb) = (&fpn.inner_blocks, &fpn.layer_blocks);
-        let (Some(i0), Some(i1), Some(i2)) = (ib.first(), ib.get(1), ib.get(2)) else {
-            return Err(FloRastError::internal("FPN incompleta"));
-        };
-        let (Some(l0), Some(l1), Some(l2)) = (lb.first(), lb.get(1), lb.get(2)) else {
-            return Err(FloRastError::internal("FPN incompleta"));
-        };
-        let in5 = i2.forward(f.c5);
-        let in4 = i1.forward(f.c4) + up2(in5.clone());
-        let in3 = i0.forward(f.c3) + up2(in4.clone());
-        let p5 = l2.forward(in5);
-        let p4 = l1.forward(in4);
-        let p3 = l0.forward(in3);
-        let p6 = fpn.extra_blocks.p6.forward(p5.clone());
-        let p7 = fpn.extra_blocks.p7.forward(relu(p6.clone()));
-        let h = &self.net.head;
-        [p3, p4, p5, p6, p7]
+        self.net
+            .neck(self.features(x))?
             .into_iter()
-            .map(|p| {
-                let [_, _, ph, pw] = p.dims();
-                let c = h.classification_head.cls_logits.forward(tower(
-                    p.clone(),
-                    &h.classification_head.conv,
-                ));
-                let r = h
-                    .regression_head
-                    .bbox_reg
-                    .forward(tower(p, &h.regression_head.conv));
+            .map(|(c, r)| {
+                let [_, _, h, w] = c.dims();
                 Ok(LevelOutput {
-                    logits: flat(c, self.classes)?,
-                    regression: flat(r, 4)?,
-                    h: ph,
-                    w: pw,
+                    logits: values(rows(c, self.classes))?,
+                    regression: values(rows(r, 4))?,
+                    h,
+                    w,
                 })
             })
             .collect()

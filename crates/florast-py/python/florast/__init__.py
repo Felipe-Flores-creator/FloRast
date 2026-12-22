@@ -59,6 +59,13 @@ Detección de árboles con los pesos de DeepForest, sin PyTorch::
     det = florast.detect_trees("orto.tif", "deepforest.safetensors", "arboles.geojson")
     cajas = det.result()          # lista de dicts: x0, y0, x1, y1, score, class
 
+Entrenar un detector propio partiendo de DeepForest, y usarlo::
+
+    t = florast.train_detector([("orto.tif", "pinos.geojson")], "pinos.safetensors",
+                               "deepforest.safetensors")
+    r = t.result()                # r["test_before"] y r["test"]: antes y después
+    florast.detect_objects("otra.tif", "pinos.safetensors", "pinos_otra.geojson").result()
+
 Autor: Felipe Flores Cuadra (fundador y desarrollador). Licencia MIT, la
 misma de GDAL: uso libre, también comercial, conservando el aviso de autoría
 (ver ``LICENSE``). Contacto: felipe.ignacio.geo@gmail.com
@@ -89,12 +96,17 @@ from ._florast import (
     mosaic,
     segment,
     super_resolve,
+    train_detector,
     train_segmenter,
     version,
     zonal_stats,
 )
 
 __version__ = version()
+
+#: La misma función que :func:`detect_trees`, para detectores propios
+#: (entrenados con :func:`train_detector`).
+detect_objects = detect_trees
 
 
 def read_zonal_csv(path):
@@ -134,6 +146,7 @@ __all__ = [
     "TrainJob",
     "UnsupportedError",
     "composite",
+    "detect_objects",
     "detect_trees",
     "lidar_to_raster",
     "model_info",
@@ -141,6 +154,7 @@ __all__ = [
     "read_zonal_csv",
     "segment",
     "super_resolve",
+    "train_detector",
     "train_segmenter",
     "version",
     "zonal_stats",

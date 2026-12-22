@@ -44,6 +44,8 @@ pub mod dataset;
 pub mod detect;
 #[cfg(feature = "nn")]
 pub mod fit;
+#[cfg(feature = "nn")]
+pub mod fit_detector;
 pub mod grid;
 #[cfg(feature = "nn")]
 pub mod job;
@@ -68,7 +70,14 @@ pub mod unet;
 pub use augment::D4;
 pub use chip::{Chip, chip_bytes, read_chip, read_chip_with};
 pub use dataset::{ChipRef, DatasetOptions, plan_dataset};
-pub use detect::{DetectOptions, Detection, Outline, match_boxes, to_geojson, to_geojson_with};
+pub use detect::{
+    DetectMetrics, DetectOptions, Detection, Outline, evaluate_boxes, match_boxes, to_geojson,
+    to_geojson_with,
+};
+#[cfg(feature = "nn")]
+pub use fit_detector::{
+    DetectorEpoch, DetectorOptions, DetectorReport, detector_info, fit_detector,
+};
 #[cfg(feature = "nn")]
 pub use fit::{Arch, FitImage, FitOptions, FitProgress, FitReport, fit_segmenter};
 pub use grid::ChipGrid;

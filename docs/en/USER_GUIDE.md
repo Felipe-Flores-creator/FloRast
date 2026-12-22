@@ -515,7 +515,7 @@ boxes = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 |---|---|---|
 | `output` | none | GeoJSON with one rectangle per tree, in the raster's coordinates |
 | `score_thresh` | 0.1 | Minimum score (DeepForest's) |
-| `patch`, `patch_overlap` | 400, 0.05 | Patches the photo is walked in, as DeepForest's `predict_tile` |
+| `patch`, `patch_overlap` | the model's or 400, and 0.05 | Patches the photo is walked in, as DeepForest's `predict_tile` |
 | `use_nodata` | `False` | Honour the raster's nodata value (see below) |
 | `shape` | `"box"` | `"ellipse"` draws one ellipse per tree in the GeoJSON, closer to a crown |
 
@@ -585,6 +585,38 @@ florast.segment("other_ortho.tif", "crowns.safetensors", "crown_classes.tif").re
 - **It is slow on a CPU**: with 12 photos of 400 × 400 pixels, 40 epochs took 61 minutes on a 4-core server.
 - **Do not expect miracles from little data**: in that same test (04 in
   [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas)) the network only narrowly beat a simple greenness index.
+
+### 4.15 `florast.train_detector`: train a detector on your own data
+
+Adapts the tree detector to your objects (pines, palms, plants…) using your photos and polygons. It starts from the
+DeepForest weights (see 4.13) or another FloRast detector, and works with `florast.detect_objects`, the same function
+as `detect_trees`. It is in the repository, not yet in version 0.0.5 on PyPI.
+
+```python
+t = florast.train_detector([("ortho.tif", "pines.geojson")], "pines.safetensors", "model.safetensors",
+                           class_property="kind", epochs=10)
+r = t.result()
+print(r["test_before"])   # the original detector on your test photos
+print(r["test"])          # yours: {'map': …, 'precision': …, 'recall': …, 'objects': …, 'detected': …}
+
+florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines_found.geojson").result()
+```
+
+| Parameter | Default | What it is |
+|---|---|---|
+| `images`, `output`, `class_property` | — | As in `train_segmenter` (4.14). There is no `"fondo"` class |
+| `init` | required | DeepForest weights or a FloRast detector |
+| `chip`, `stride`, `block` | 400, half, 2 × `chip` | Chips, distance between them and split blocks, in pixels |
+| `min_size` | 800 | Side each chip is enlarged to. Less is faster but loses small objects |
+| `epochs`, `lr` | 10, 0.0001 | Passes over the data and initial learning rate |
+| `iou` | 0.5 | How well a box must fit to count as a hit when measuring |
+| `val_fraction`, `test_fraction`, `keep_unlabeled`, `seed` | as in 4.14 | How the data is split |
+
+- Photos must be 8-bit RGB. The bounding rectangle of each polygon is used.
+- **It compares before and after** in areas it did not see. If no epoch improves on the starting model, that model is
+  saved and `epoch` is 0.
+- Only the part that locates and classifies is adjusted; the feature extractor stays fixed. That is why it fits on a
+  CPU, but it will not suit images very different from an aerial colour photo.
 
 ---
 
@@ -802,9 +834,8 @@ half-written file is left behind.
 ## 7. What it does not do yet
 
 - 64-bit Windows only.
-- From Python there are nine operations: temporal composite, per-polygon statistics, mosaic, LiDAR to
-  raster, super-resolution, segmentation, training segmentation models, tree detection and reading model
-  files. Detectors cannot be trained yet.
+- From Python there are ten operations: temporal composite, per-polygon statistics, mosaic, LiDAR to
+  raster, super-resolution, segmentation, object detection, training of both and reading model files.
   There is no slope, reclassification or raster algebra yet.
 - Polygons in GeoJSON only (a shapefile or GeoPackage can be converted in QGIS).
 - No per-polygon median or percentiles.

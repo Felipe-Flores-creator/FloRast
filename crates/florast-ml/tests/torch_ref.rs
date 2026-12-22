@@ -148,7 +148,7 @@ fn retinanet_matches_torchvision() {
         burn::tensor::TensorData::new(p.into_raw_vec_and_offset().0, [1, 3, ph, pw]),
         &burn::tensor::Device::flex(),
     );
-    let levels = m.levels(x).unwrap();
+    let levels = m.levels(x.clone()).unwrap();
     let logits: Vec<f32> = levels.iter().flat_map(|l| l.logits.clone()).collect();
     let reg: Vec<f32> = levels.iter().flat_map(|l| l.regression.clone()).collect();
     let diff = |a: &[f32], b: &[f32]| {
@@ -169,4 +169,67 @@ fn retinanet_matches_torchvision() {
     ));
     assert!(da == 0.0, "anclas distintas: {da}");
     assert!(dl < 1e-2 && dr < 1e-2, "logits {dl}, regresión {dr}");
+
+    // Pérdida de entrenamiento, con y sin objetos.
+    let l: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("det_loss.json")).unwrap()).unwrap();
+    let boxes: Vec<([f32; 4], usize)> = l["boxes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| ([0, 1, 2, 3].map(|i| b[i].as_f64().unwrap() as f32), 0))
+        .collect();
+    let ours = |b: &[([f32; 4], usize)]| {
+        let (c, r) = m.loss(m.features(x.clone()), (ph, pw), b).unwrap();
+        [c, r].map(|t| f64::from(t.into_data().try_into_vec::<f32>().unwrap()[0]))
+    };
+    let (full, none) = (ours(&boxes), ours(&[]));
+    let theirs = |k: &str| l[k].as_f64().unwrap();
+    let mut worst = 0f64;
+    for (a, b) in [
+        (full[0], theirs("class")),
+        (full[1], theirs("bbox")),
+        (none[0], theirs("empty_class")),
+        (none[1], theirs("empty_bbox")),
+    ] {
+        worst = worst.max((a - b).abs() / b.abs().max(1e-6));
+    }
+    report(&format!(
+        "pérdida del detector FloRast {full:?} (sin objetos {none:?}) vs torchvision: \
+         diferencia relativa máx {worst:.3e}"
+    ));
+    assert!(worst < 1e-3, "pérdida distinta: {worst}");
+}
+
+#[test]
+fn detector_accepts_other_classes_and_round_trips() {
+    use florast_ml::{RetinaNetModel, detector_info};
+    let Ok(dir) = std::env::var("FLORAST_ML_REF") else {
+        return;
+    };
+    let path = Path::new(&dir).join("retinanet.safetensors");
+    let info = detector_info(&path, "arbol").unwrap();
+    assert_eq!(info.classes, ["arbol"]);
+    let (_, fresh) = RetinaNetModel::load_for_training(1, &path).unwrap();
+    assert!(!fresh);
+    assert!(RetinaNetModel::load_safetensors(3, &path).is_err());
+    let (m, fresh) = RetinaNetModel::load_for_training(3, &path).unwrap();
+    assert!(fresh);
+    let out = std::env::temp_dir().join(format!("florast-det-{}.safetensors", std::process::id()));
+    let mut three = info;
+    three.classes = ["a", "b", "c"].map(String::from).to_vec();
+    m.save_safetensors(&out, &three).unwrap();
+    assert_eq!(detector_info(&out, "x").unwrap(), three);
+    let back = RetinaNetModel::load_safetensors(3, &out).unwrap();
+    let img = Array3::from_shape_fn((3, 64, 64), |(k, r, c)| ((k * 50 + r * 3 + c) % 256) as f32);
+    let opts = florast_ml::DetectOptions {
+        min_size: 128,
+        score_thresh: 0.0,
+        ..Default::default()
+    };
+    assert_eq!(
+        m.to_inference().detect(img.view(), &opts).unwrap(),
+        back.detect(img.view(), &opts).unwrap()
+    );
+    std::fs::remove_file(&out).unwrap();
 }

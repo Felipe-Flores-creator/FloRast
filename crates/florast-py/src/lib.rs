@@ -1258,7 +1258,8 @@ impl DetectJob {
 
 /// Detección de árboles con DeepForest (RetinaNet ResNet-50 FPN, pesos
 /// `weecology/deepforest-tree`, licencia MIT) en Rust, sin PyTorch. `model`
-/// es el `model.safetensors` de DeepForest. Recorre el ráster RGB (bandas
+/// es el `model.safetensors` de DeepForest, o un detector entrenado con
+/// `train_detector` (`detect_objects` es la misma función). Recorre el ráster RGB (bandas
 /// 1 a 3, 8 bits) en parches de `patch` píxeles con solape `patch_overlap`,
 /// como `predict_tile` de DeepForest; la memoria de cada parche se reserva en
 /// el presupuesto del motor. Con `output` (`.geojson`) escribe las cajas en
@@ -1273,7 +1274,7 @@ impl DetectJob {
 /// `train_segmenter` con `class_property="class"`.
 #[pyfunction]
 #[pyo3(signature = (
-    raster, model, output=None, *, score_thresh=0.1, nms_thresh=0.05, patch=400,
+    raster, model, output=None, *, score_thresh=0.1, nms_thresh=0.05, patch=None,
     patch_overlap=0.05, tile_nms=0.15, use_nodata=false, label="arbol", shape="box",
     engine=None
 ))]
@@ -1285,7 +1286,7 @@ fn detect_trees(
     output: Option<PathBuf>,
     score_thresh: f32,
     nms_thresh: f32,
-    patch: usize,
+    patch: Option<usize>,
     patch_overlap: f32,
     tile_nms: f32,
     use_nodata: bool,
@@ -1311,7 +1312,6 @@ fn detect_trees(
         let opts = florast_ml::DetectOptions {
             score_thresh,
             nms_thresh,
-            patch,
             patch_overlap,
             tile_nms,
             use_nodata,
@@ -1333,7 +1333,13 @@ fn detect_trees(
                     needed: 2 * weights,
                     context: "los pesos del detector: aumente el límite de memoria".into(),
                 })?;
-            let net = florast_ml::RetinaNetModel::load_safetensors(1, &model)?;
+            // Un detector entrenado con FloRast dice sus clases y su parche.
+            let info = florast_ml::detector_info(&model, &label)?;
+            let mut opts = opts;
+            opts.patch = patch.or(info.tile).unwrap_or(opts.patch);
+            opts.min_size = info.min_size.unwrap_or(opts.min_size);
+            opts.max_size = opts.max_size.max(opts.min_size);
+            let net = florast_ml::RetinaNetModel::load_safetensors(info.classes.len(), &model)?;
             let ctx = florast_core::SourceCtx {
                 cache: eng.tile_cache(),
                 compute: eng.compute(),
@@ -1355,7 +1361,7 @@ fn detect_trees(
                         &det,
                         &spec.transform,
                         &spec.crs,
-                        std::slice::from_ref(&label),
+                        &info.classes,
                         outline,
                     );
                     std::fs::write(out, g).map_err(|e| FloRastError::io(out, e))?;
@@ -1377,7 +1383,41 @@ struct TrainState {
     stage: &'static str,
     done: usize,
     total: usize,
-    epochs: Vec<florast_ml::EpochReport>,
+    epochs: Vec<Epoch>,
+}
+
+/// Una época, de segmentación o de detección.
+#[derive(Clone)]
+enum Epoch {
+    Segment(florast_ml::EpochReport),
+    Detect(florast_ml::DetectorEpoch),
+}
+
+/// Resultado de un entrenamiento.
+enum Trained {
+    Segment(florast_ml::FitReport),
+    Detect(florast_ml::DetectorReport),
+}
+
+fn detect_metrics<'py>(
+    py: Python<'py>,
+    m: &florast_ml::DetectMetrics,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("map", m.map)?;
+    d.set_item("precision", m.precision)?;
+    d.set_item("recall", m.recall)?;
+    d.set_item("objects", m.objects)?;
+    d.set_item("detected", m.detected)?;
+    Ok(d)
+}
+
+fn chip_counts<'py>(py: Python<'py>, chips: [usize; 3]) -> PyResult<Bound<'py, PyDict>> {
+    let c = PyDict::new(py);
+    for (k, n) in ["train", "val", "test"].iter().zip(chips) {
+        c.set_item(k, n)?;
+    }
+    Ok(c)
 }
 
 fn class_metrics<'py>(
@@ -1398,28 +1438,41 @@ fn class_metrics<'py>(
     Ok(out)
 }
 
-fn epoch_dict<'py>(py: Python<'py>, e: &florast_ml::EpochReport) -> PyResult<Bound<'py, PyDict>> {
+fn epoch_dict<'py>(py: Python<'py>, e: &Epoch) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
-    d.set_item("epoch", e.epoch)?;
-    d.set_item("train_loss", e.train_loss)?;
-    d.set_item("val_mean_iou", e.val_mean_iou)?;
-    d.set_item("seconds", e.seconds)?;
+    match e {
+        Epoch::Segment(e) => {
+            d.set_item("epoch", e.epoch)?;
+            d.set_item("train_loss", e.train_loss)?;
+            d.set_item("val_mean_iou", e.val_mean_iou)?;
+            d.set_item("seconds", e.seconds)?;
+        }
+        Epoch::Detect(e) => {
+            d.set_item("epoch", e.epoch)?;
+            d.set_item("train_loss", e.train_loss)?;
+            let v = e.val.as_ref().map(|m| detect_metrics(py, m)).transpose()?;
+            d.set_item("val", v)?;
+            d.set_item("seconds", e.seconds)?;
+        }
+    }
     Ok(d)
 }
 
-/// Entrenamiento en segundo plano (ver `train_segmenter`). Se usa como
+/// Entrenamiento en segundo plano (ver `train_segmenter` y
+/// `train_detector`). Se usa como
 /// `Job`: `progress()`, `cancel()`, `done`, `wait(timeout)` y `result()`.
 #[pyclass(frozen, module = "florast")]
 struct TrainJob {
     state: Arc<Mutex<TrainState>>,
-    task: Background<florast_ml::FitReport>,
+    task: Background<Trained>,
     _engine: Arc<CoreEngine>,
 }
 
 #[pymethods]
 impl TrainJob {
     /// `stage`, `fraction` (0 a 1) y `epochs`: una entrada por época
-    /// terminada, con `epoch`, `train_loss`, `val_mean_iou` y `seconds`.
+    /// terminada, con `epoch`, `train_loss`, `seconds` y la validación
+    /// (`val_mean_iou` al segmentar, `val` al detectar).
     fn progress<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         guard(|| {
             let s = self.state.lock().map_err(poisoned)?;
@@ -1455,27 +1508,42 @@ impl TrainJob {
 
     /// Espera y devuelve `classes`, `epoch` (la del modelo guardado),
     /// `epochs`, `chips` (`train`, `val`, `test`) y `test`: las métricas de
-    /// cada clase en los chips de prueba, o `None` si no hay.
+    /// cada clase en los chips de prueba, o `None` si no hay. El de un
+    /// detector trae además `test_before`: lo mismo para el modelo de partida.
     fn result<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         guard(|| {
             self.task.result(py, |r| {
                 let d = PyDict::new(py);
+                let r = match r {
+                    Trained::Segment(r) => r,
+                    Trained::Detect(r) => {
+                        d.set_item("classes", PyList::new(py, &r.info.classes)?)?;
+                        d.set_item("epoch", r.epoch)?;
+                        let e = PyList::empty(py);
+                        for x in &r.epochs {
+                            e.append(epoch_dict(py, &Epoch::Detect(x.clone()))?)?;
+                        }
+                        d.set_item("epochs", e)?;
+                        d.set_item("chips", chip_counts(py, r.chips)?)?;
+                        for (k, m) in [("test_before", &r.test_before), ("test", &r.test)] {
+                            let m = m.as_ref().map(|m| detect_metrics(py, m)).transpose()?;
+                            d.set_item(k, m)?;
+                        }
+                        return Ok(d);
+                    }
+                };
                 d.set_item("classes", PyList::new(py, &r.info.classes)?)?;
                 d.set_item("epoch", r.epoch)?;
                 let e = PyList::empty(py);
                 for x in &r.epochs {
-                    let one = epoch_dict(py, x)?;
+                    let one = epoch_dict(py, &Epoch::Segment(x.clone()))?;
                     if let Some(v) = &x.val {
                         one.set_item("val", class_metrics(py, &r.info.classes, v)?)?;
                     }
                     e.append(one)?;
                 }
                 d.set_item("epochs", e)?;
-                let c = PyDict::new(py);
-                for (k, n) in ["train", "val", "test"].iter().zip(r.chips) {
-                    c.set_item(k, n)?;
-                }
-                d.set_item("chips", c)?;
+                d.set_item("chips", chip_counts(py, r.chips)?)?;
                 match &r.test {
                     Some(t) => d.set_item("test", class_metrics(py, &r.info.classes, t)?)?,
                     None => d.set_item("test", py.None())?,
@@ -1594,9 +1662,7 @@ fn train_segmenter(
             class_weights,
             seed,
         };
-        let state = Arc::new(Mutex::new(TrainState::default()));
-        let (st, eng) = (Arc::clone(&state), Arc::clone(&engine));
-        let task = Background::spawn("florast-train", move |cancel| {
+        spawn_training(engine, move |eng, cancel, report| {
             florast_ml::fit_segmenter(
                 &images,
                 &output,
@@ -1604,20 +1670,116 @@ fn train_segmenter(
                 eng.io_handle(),
                 eng.memory_budget(),
                 cancel,
-                &|p| {
-                    let Ok(mut s) = st.lock() else { return };
-                    match p {
-                        florast_ml::FitProgress::Stage(n) => s.stage = n,
-                        florast_ml::FitProgress::Chips(d, t) => (s.done, s.total) = (d, t),
-                        florast_ml::FitProgress::Epoch(e) => s.epochs.push(e.clone()),
-                    }
-                },
+                report,
             )
-        })?;
-        Ok(TrainJob {
-            state,
-            task,
-            _engine: engine,
+            .map(Trained::Segment)
+        })
+    })
+}
+
+/// Lanza `fit` en su hilo y lleva la cuenta de su avance.
+fn spawn_training(
+    engine: Arc<CoreEngine>,
+    fit: impl FnOnce(
+        &CoreEngine,
+        &CancelToken,
+        &dyn Fn(florast_ml::FitProgress<'_>),
+    ) -> Result<Trained, FloRastError>
+    + Send
+    + 'static,
+) -> PyResult<TrainJob> {
+    let state = Arc::new(Mutex::new(TrainState::default()));
+    let (st, eng) = (Arc::clone(&state), Arc::clone(&engine));
+    let task = Background::spawn("florast-train", move |cancel| {
+        fit(&eng, cancel, &|p| {
+            use florast_ml::FitProgress as P;
+            let Ok(mut s) = st.lock() else { return };
+            match p {
+                P::Stage(n) => s.stage = n,
+                P::Chips(d, t) => (s.done, s.total) = (d, t),
+                P::Epoch(e) => s.epochs.push(Epoch::Segment(e.clone())),
+                P::DetectorEpoch(e) => s.epochs.push(Epoch::Detect(e.clone())),
+            }
+        })
+    })?;
+    Ok(TrainJob {
+        state,
+        task,
+        _engine: engine,
+    })
+}
+
+/// Entrena un detector de objetos con sus propias fotos RGB de 8 bits y
+/// polígonos GeoJSON (se usa el rectángulo que encierra cada uno), en CPU y
+/// en Rust, y lo guarda en `output` (`.safetensors`), listo para
+/// `detect_objects`. Vuelve de inmediato con un `TrainJob`.
+///
+/// Parte de `init`: los pesos de DeepForest u otro detector de FloRast.
+/// Ajusta la parte que ubica y clasifica; la red que extrae los rasgos queda
+/// fija. `images`, `class_property` y la división son como en
+/// `train_segmenter`. `iou` es desde cuándo una detección cuenta como acierto
+/// al medir.
+#[pyfunction]
+#[pyo3(signature = (
+    images, output, init, *, class_property=None, chip=400, stride=None, block=None,
+    val_fraction=0.2, test_fraction=0.2, keep_unlabeled=1.0, min_size=800, epochs=10,
+    lr=1e-4, iou=0.5, seed=0, engine=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn train_detector(
+    py: Python<'_>,
+    images: Vec<TrainImage>,
+    output: PathBuf,
+    init: PathBuf,
+    class_property: Option<String>,
+    chip: usize,
+    stride: Option<usize>,
+    block: Option<usize>,
+    val_fraction: f64,
+    test_fraction: f64,
+    keep_unlabeled: f64,
+    min_size: usize,
+    epochs: usize,
+    lr: f64,
+    iou: f32,
+    seed: u64,
+    engine: Option<&Bound<'_, Engine>>,
+) -> PyResult<TrainJob> {
+    guard(|| {
+        let images = images
+            .into_iter()
+            .map(TrainImage::parse)
+            .collect::<PyResult<Vec<_>>>()?;
+        let engine = match engine {
+            Some(e) => Arc::clone(&e.get().inner),
+            None => default_engine(py)?,
+        };
+        let opts = florast_ml::DetectorOptions {
+            init,
+            class_property,
+            chip,
+            stride: stride.unwrap_or((chip / 2).max(1)),
+            block: block.unwrap_or(chip.saturating_mul(2)),
+            val_fraction,
+            test_fraction,
+            keep_unlabeled,
+            min_size,
+            epochs,
+            lr,
+            iou,
+            seed,
+        };
+        spawn_training(engine, move |eng, cancel, report| {
+            florast_ml::fit_detector(
+                &images,
+                &output,
+                &opts,
+                eng.io_handle(),
+                eng.memory_budget(),
+                cancel,
+                report,
+            )
+            .map(Trained::Detect)
         })
     })
 }
@@ -1641,6 +1803,7 @@ fn _florast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<DetectJob>()?;
     m.add_class::<TrainJob>()?;
     m.add_function(wrap_pyfunction!(train_segmenter, m)?)?;
+    m.add_function(wrap_pyfunction!(train_detector, m)?)?;
     m.add_function(wrap_pyfunction!(segment, m)?)?;
     m.add_function(wrap_pyfunction!(detect_trees, m)?)?;
     m.add_function(wrap_pyfunction!(model_info, m)?)?;

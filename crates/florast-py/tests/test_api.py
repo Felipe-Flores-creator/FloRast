@@ -188,14 +188,15 @@ class SuperResolution(unittest.TestCase):
         self.assertIn("B12", str(cm.exception))
 
 
-def write_tiff(path, w, h, pixels):
-    """GeoTIFF mínimo: 1 banda uint8 sin comprimir, píxeles de 1 m, EPSG:32719,
+def write_tiff(path, w, h, pixels, bands=1):
+    """GeoTIFF mínimo: `bands` bandas uint8 iguales, sin comprimir, píxeles de 1 m, EPSG:32719,
     esquina superior izquierda en (300000, 6000000)."""
     geokeys = (1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 32719)
+    pixels = [v for v in pixels for _ in range(bands)]
     tags = [
-        (256, "H", (w,)), (257, "H", (h,)), (258, "H", (8,)), (259, "H", (1,)),
-        (262, "H", (1,)), (273, "I", (8,)), (277, "H", (1,)), (278, "H", (h,)),
-        (279, "I", (w * h,)), (33550, "d", (1.0, 1.0, 0.0)),
+        (256, "H", (w,)), (257, "H", (h,)), (258, "H", (8,) * bands), (259, "H", (1,)),
+        (262, "H", (2 if bands == 3 else 1,)), (273, "I", (8,)), (277, "H", (bands,)),
+        (278, "H", (h,)), (279, "I", (len(pixels),)), (33550, "d", (1.0, 1.0, 0.0)),
         (33922, "d", (0.0, 0.0, 0.0, 300000.0, 6000000.0, 0.0)),
         (34735, "H", geokeys),
     ]
@@ -246,7 +247,7 @@ class GeoIA(unittest.TestCase):
         with self.assertRaises(florast.FileError):
             det.result()
 
-    def _field(self, folder, name, seed):
+    def _field(self, folder, name, seed, bands=1):
         """Imagen de 64×64 con cuadrados claros, y sus polígonos."""
         import random
 
@@ -264,7 +265,7 @@ class GeoIA(unittest.TestCase):
                 feats.append({"type": "Feature", "properties": {"tipo": "claro"},
                               "geometry": {"type": "Polygon", "coordinates": [ring]}})
         tif, gj = os.path.join(folder, name + ".tif"), os.path.join(folder, name + ".geojson")
-        write_tiff(tif, n, n, px)
+        write_tiff(tif, n, n, px, bands)
         crs = {"type": "name", "properties": {"name": "EPSG:32719"}}
         with open(gj, "w", encoding="utf-8") as f:
             json.dump({"type": "FeatureCollection", "crs": crs, "features": feats}, f)
@@ -320,6 +321,44 @@ class GeoIA(unittest.TestCase):
                 florast.train_segmenter([(*a, "train")], out, chip=64, batch=64,
                                         base=32, engine=engine).result()
             self.assertFalse(os.path.exists(out))
+
+    def test_train_detector(self):
+        """Ajusta una RetinaNet (pesos aleatorios de la referencia de la CI) y
+        detecta con ella. Sin la referencia se omite."""
+        init = os.path.join(os.environ.get("FLORAST_ML_REF", ""), "retinanet.safetensors")
+        if not os.path.exists(init):
+            self.skipTest("falta la referencia de PyTorch (FLORAST_ML_REF)")
+        with tempfile.TemporaryDirectory() as d:
+            engine = florast.Engine(memory_mib=3072)
+            images = [(*self._field(d, s, i, bands=3), s)
+                      for i, s in enumerate(["train", "val", "test"])]
+            model = os.path.join(d, "d.safetensors")
+            opts = dict(class_property="tipo", chip=64, min_size=256, engine=engine)
+            t = time.perf_counter()
+            job = florast.train_detector(images, model, init, epochs=12, lr=1e-3, **opts)
+            r = job.result()
+            t = time.perf_counter() - t
+            self.assertEqual(r["classes"], ["claro"])
+            self.assertEqual(r["chips"], {"train": 1, "val": 1, "test": 1})
+            self.assertEqual([e["epoch"] for e in r["epochs"]], list(range(13)))
+            self.assertLess(r["epochs"][-1]["train_loss"], r["epochs"][1]["train_loss"])
+            self.assertEqual(r["test"]["objects"], r["test_before"]["objects"])
+            self.assertEqual(florast.model_info(model)["classes"], ["claro"])
+            out = os.path.join(d, "o.geojson")
+            boxes = florast.detect_objects(images[2][0], model, out, score_thresh=0.0,
+                                           engine=engine).result()
+            with open(out, encoding="utf-8") as f:
+                feats = json.load(f)["features"]
+            self.assertEqual(len(feats), len(boxes))
+            self.assertTrue(all(f["properties"]["class"] == "claro" for f in feats))
+            print(f"\n  detector: 12 épocas en {t:.0f} s; pérdida {r['epochs'][1]['train_loss']:.3f}"
+                  f" -> {r['epochs'][-1]['train_loss']:.3f}; prueba {r['test_before']} -> {r['test']}")
+            # Un modelo de segmentación no sirve de detector.
+            seg = os.path.join(d, "s.safetensors")
+            florast.train_segmenter(images, seg, epochs=1, chip=32, base=4, depth=1,
+                                    engine=engine).result()
+            with self.assertRaises(florast.InvalidInputError):
+                florast.detect_objects(images[2][0], seg, engine=engine).result()
 
     def test_train_cancel(self):
         with tempfile.TemporaryDirectory() as d:

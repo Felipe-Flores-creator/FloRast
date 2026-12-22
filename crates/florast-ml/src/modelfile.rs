@@ -21,8 +21,9 @@ const MAX_HEADER: u64 = 16 * 1024 * 1024;
 /// Descripción de un modelo FloRast.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelInfo {
-    /// Arquitectura: `"unet"` (U-Net simple, usa `base` y `depth`) o
-    /// `"resunet"` (U-Net con encoder ResNet, usa `resnet`).
+    /// Arquitectura: `"unet"` (U-Net simple, usa `base` y `depth`),
+    /// `"resunet"` (U-Net con encoder ResNet, usa `resnet`) o `"retinanet"`
+    /// (detector de cajas, usa `min_size`).
     pub arch: String,
     /// Versión del formato de metadatos (hoy 1).
     pub version: u32,
@@ -49,6 +50,9 @@ pub struct ModelInfo {
     /// Tesela recomendada (píxeles).
     #[serde(default)]
     pub tile: Option<usize>,
+    /// Lado menor al que el detector lleva cada parche (`"retinanet"`).
+    #[serde(default)]
+    pub min_size: Option<usize>,
 }
 
 fn invalid(path: &Path, msg: impl std::fmt::Display) -> FloRastError {
@@ -94,6 +98,7 @@ impl ModelInfo {
         }
         match (self.arch.as_str(), self.resnet) {
             ("unet", _) => {}
+            ("retinanet", _) => {}
             ("resunet", Some(18 | 34)) => {}
             ("resunet", r) => return Err(format!("encoder ResNet {r:?} no soportado (18 o 34)")),
             (a, _) => return Err(format!("arquitectura '{a}' no soportada")),
@@ -101,8 +106,10 @@ impl ModelInfo {
         if self.mean.len() != self.in_channels || self.std.len() != self.in_channels {
             return Err("debe haber una media y una desviación por banda".into());
         }
-        if self.classes.len() < 2 {
-            return Err("se necesitan al menos 2 clases".into());
+        // Un detector no tiene clase "fondo".
+        let least = if self.arch == "retinanet" { 1 } else { 2 };
+        if self.classes.len() < least {
+            return Err(format!("se necesitan al menos {least} clases"));
         }
         Ok(())
     }

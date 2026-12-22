@@ -514,7 +514,7 @@ cajas = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 |---|---|---|
 | `output` | ninguno | GeoJSON con un rectángulo por árbol, en las coordenadas del ráster |
 | `score_thresh` | 0,1 | Puntaje mínimo (el de DeepForest) |
-| `patch`, `patch_overlap` | 400, 0,05 | Parches en que se recorre la foto, como `predict_tile` de DeepForest |
+| `patch`, `patch_overlap` | el del modelo o 400, y 0,05 | Parches en que se recorre la foto, como `predict_tile` de DeepForest |
 | `use_nodata` | `False` | Respetar el valor sin dato del ráster (ver abajo) |
 | `shape` | `"box"` | `"ellipse"` dibuja en el GeoJSON una elipse por árbol, más parecida a una copa |
 
@@ -583,6 +583,38 @@ florast.segment("otra_orto.tif", "copas.safetensors", "copas_clases.tif").result
 - **Es lento en CPU**: con 12 fotos de 400 × 400 píxeles, 40 épocas tomaron 61 minutos en un servidor de 4 núcleos.
 - **Con pocos datos no espere milagros**: en esa misma prueba (la 04 de
   [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas)) la red ganó por poco a un simple índice de verdor.
+
+### 4.15 `florast.train_detector`: entrenar un detector con sus datos
+
+Ajusta el detector de árboles a sus objetos (pinos, palmas, plantas…) con sus fotos y polígonos. Parte de los
+pesos de DeepForest (ver 4.13) o de otro detector de FloRast, y sirve para `florast.detect_objects`, que es la misma
+función que `detect_trees`. Está en el repositorio, todavía no en la versión 0.0.5 de PyPI.
+
+```python
+t = florast.train_detector([("orto.tif", "pinos.geojson")], "pinos.safetensors", "model.safetensors",
+                           class_property="tipo", epochs=10)
+r = t.result()
+print(r["test_before"])   # el detector original en sus fotos de prueba
+print(r["test"])          # el suyo: {'map': …, 'precision': …, 'recall': …, 'objects': …, 'detected': …}
+
+florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos_detectados.geojson").result()
+```
+
+| Parámetro | Por defecto | Qué es |
+|---|---|---|
+| `images`, `output`, `class_property` | — | Como en `train_segmenter` (4.14). No hay clase `"fondo"` |
+| `init` | obligatorio | Pesos de DeepForest o un detector de FloRast |
+| `chip`, `stride`, `block` | 400, la mitad, 2 × `chip` | Recortes, paso entre ellos y bloques de la división, en píxeles |
+| `min_size` | 800 | Lado al que se amplía cada recorte. Menos es más rápido, pero pierde los objetos chicos |
+| `epochs`, `lr` | 10, 0,0001 | Pasadas por los datos y tasa de aprendizaje inicial |
+| `iou` | 0,5 | Cuánto debe calzar una caja para contar como acierto al medir |
+| `val_fraction`, `test_fraction`, `keep_unlabeled`, `seed` | como en 4.14 | División de los datos |
+
+- Las fotos deben ser RGB de 8 bits. De cada polígono se usa el rectángulo que lo encierra.
+- **Compara antes y después** en zonas que no vio. Si ninguna época mejora al modelo de partida, guarda el de partida
+  y `epoch` vale 0.
+- Solo se ajusta la parte que ubica y clasifica; la que extrae los rasgos queda fija. Por eso cabe en CPU, pero no
+  sirve para imágenes muy distintas de una foto aérea en color.
 
 ---
 
@@ -800,9 +832,9 @@ queda un archivo a medias.
 ## 7. Lo que todavía no hace
 
 - Solo Windows de 64 bits.
-- Desde Python hay nueve operaciones: composición temporal, estadísticas por polígono, mosaico, LiDAR
-  a ráster, superresolución, segmentación, entrenamiento de modelos de segmentación, detección de árboles y
-  lectura de modelos. Todavía no se pueden entrenar detectores. No hay todavía pendiente, reclasificación ni álgebra entre rásters.
+- Desde Python hay diez operaciones: composición temporal, estadísticas por polígono, mosaico, LiDAR
+  a ráster, superresolución, segmentación, detección de objetos, entrenamiento de ambas y
+  lectura de modelos. No hay todavía pendiente, reclasificación ni álgebra entre rásters.
 - Polígonos solo en GeoJSON (un shapefile o GeoPackage se convierte en QGIS).
 - No hay mediana ni percentiles por polígono.
 - El modo aislado (`florast.isolated`) no incluye todavía el mosaico, LiDAR ni la superresolución.

@@ -163,7 +163,7 @@ pub fn max_batch(params: u64, scratch: u64, budget: u64) -> usize {
     ((budget - fixed) / per) as usize
 }
 
-fn order(n: usize, seed: u64, epoch: u64) -> Vec<usize> {
+pub(crate) fn order(n: usize, seed: u64, epoch: u64) -> Vec<usize> {
     let mut v: Vec<usize> = (0..n).collect();
     let mut h = mix(seed ^ mix(epoch ^ 0x0BAD_5EED));
     for i in (1..n).rev() {

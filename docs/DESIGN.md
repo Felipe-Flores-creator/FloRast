@@ -1058,3 +1058,12 @@ la unión de las cajas de DeepForest da IoU de copa 0,62, las elipses inscritas 
 recuperaron de las figuras de la prueba 05, y DeepForest se entrenó con datos NEON. De ahí sale
 `Outline::Ellipse` / `detect_trees(shape="ellipse")`: etiquetas iniciales editables en QGIS que `train_segmenter` lee
 directamente. Lo que falta para cerrar el flujo completo: entrenar o ajustar el detector con datos propios.
+
+**Entrenar el detector (2026-12-22).** `fit_detector.rs` / `florast.train_detector`: ajuste fino de la RetinaNet desde
+DeepForest u otro detector de FloRast. La ResNet-50 queda fija (infiere sin autodiff y sus mapas se copian sin
+historia); se entrenan la FPN y las cabezas con Adam, un chip por paso. Pérdida y asignación de anclas de torchvision
+(focal α 0,25 γ 2, L1, umbrales 0,4/0,5 con rescate de baja calidad), comparadas en `torch_ref.rs`. Con otro número
+de clases, la capa que clasifica parte de cero. Se mide mAP, precisión y exhaustividad del modelo de partida
+(época 0) y de cada época, y se guarda solo lo que mejora. Metadatos `arch = "retinanet"`, con `min_size`.
+**No verificado:** solo clippy y pruebas pequeñas sin red; faltan la CI, la memoria real y una prueba con datos
+reales.

@@ -48,6 +48,18 @@ pub struct FitImage {
     pub split: Option<Split>,
 }
 
+/// Cómo se cortan las imágenes en chips y se reparten.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SplitOptions {
+    pub chip: usize,
+    pub stride: usize,
+    pub block: usize,
+    pub val_fraction: f64,
+    pub test_fraction: f64,
+    pub keep_unlabeled: f64,
+    pub seed: u64,
+}
+
 /// Arquitectura de la red.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arch {
@@ -97,6 +109,20 @@ pub struct FitOptions {
     pub seed: u64,
 }
 
+impl FitOptions {
+    fn split(&self) -> SplitOptions {
+        SplitOptions {
+            chip: self.chip,
+            stride: self.stride,
+            block: self.block,
+            val_fraction: self.val_fraction,
+            test_fraction: self.test_fraction,
+            keep_unlabeled: self.keep_unlabeled,
+            seed: self.seed,
+        }
+    }
+}
+
 /// Avance del entrenamiento.
 #[derive(Debug, Clone, Copy)]
 pub enum FitProgress<'a> {
@@ -104,8 +130,10 @@ pub enum FitProgress<'a> {
     Stage(&'static str),
     /// Chips de entrenamiento ya vistos, de un total de épocas × chips.
     Chips(usize, usize),
-    /// Terminó una época.
+    /// Terminó una época de segmentación.
     Epoch(&'a EpochReport),
+    /// Terminó una época del detector.
+    DetectorEpoch(&'a crate::fit_detector::DetectorEpoch),
 }
 
 /// Resultado de [`fit_segmenter`].
@@ -123,26 +151,25 @@ pub struct FitReport {
     pub test: Option<Vec<ClassMetrics>>,
 }
 
-fn invalid(m: impl Into<String>) -> FloRastError {
+pub(crate) fn invalid(m: impl Into<String>) -> FloRastError {
     FloRastError::InvalidInput(m.into())
 }
 
 /// Tamaño de píxel en metros, si se sabe que el sistema es UTM WGS 84.
-fn pixel_metres(src: &dyn BlockSource) -> Option<f64> {
+pub(crate) fn pixel_metres(src: &dyn BlockSource) -> Option<f64> {
     match src.spec().crs {
         Crs::Epsg(32601..=32660 | 32701..=32760) => Some(src.spec().transform.0[1].abs()),
         _ => None,
     }
 }
 
-/// Chips de cada división, como (imagen, chip).
-type Plan = [Vec<(usize, ChipRef)>; 3];
+/// Imagen abierta con sus etiquetas.
+pub(crate) type Source = (Arc<dyn BlockSource>, Labels);
 
-fn plan(
-    sources: &[(Arc<dyn BlockSource>, Labels)],
-    images: &[FitImage],
-    o: &FitOptions,
-) -> Result<Plan> {
+/// Chips de cada división, como (imagen, chip).
+pub(crate) type Plan = [Vec<(usize, ChipRef)>; 3];
+
+pub(crate) fn plan(sources: &[Source], images: &[FitImage], o: &SplitOptions) -> Result<Plan> {
     let mut out: Plan = [Vec::new(), Vec::new(), Vec::new()];
     for (i, ((src, labels), im)) in sources.iter().zip(images).enumerate() {
         let s = src.spec();
@@ -205,7 +232,7 @@ fn plan(
 
 /// Media y desviación de cada banda en los chips de entrenamiento.
 fn normalization(
-    sources: &[(Arc<dyn BlockSource>, Labels)],
+    sources: &[Source],
     items: &[(usize, ChipRef)],
     bands: usize,
     rt: &tokio::runtime::Handle,
@@ -348,22 +375,8 @@ fn run<N: SegNet>(mut model: SegModel<N>, r: &Run<'_>) -> Result<Fitted> {
     Ok((t.epoch, t.reports, test))
 }
 
-/// Entrena un modelo de segmentación y lo guarda en `output`
-/// (`.safetensors`, listo para [`crate::prepare_segment`]).
-///
-/// Bloquea hasta terminar: llámelo desde un hilo propio que no sea del
-/// runtime `rt`. Toda la memoria sale de `budget`; `cancel` lo detiene antes
-/// del lote siguiente.
-pub fn fit_segmenter(
-    images: &[FitImage],
-    output: &Path,
-    o: &FitOptions,
-    rt: &tokio::runtime::Handle,
-    budget: &Arc<MemoryBudget>,
-    cancel: &CancelToken,
-    report: &dyn Fn(FitProgress<'_>),
-) -> Result<FitReport> {
-    // Errores de uso antes de abrir nada: entrenar toma mucho rato.
+/// Errores de uso, antes de abrir nada: entrenar toma mucho rato.
+pub(crate) fn check(images: &[FitImage], output: &Path, o: &SplitOptions, lr: f64) -> Result<()> {
     let given = images.iter().filter(|i| i.split.is_some()).count();
     if images.is_empty() || (given != 0 && given != images.len()) {
         return Err(invalid(
@@ -376,8 +389,8 @@ pub fn fit_segmenter(
             o.block, o.chip
         )));
     }
-    if !(o.lr.is_finite() && o.lr > 0.0) {
-        return Err(invalid(format!("tasa de aprendizaje inválida: {}", o.lr)));
+    if !(lr.is_finite() && lr > 0.0) {
+        return Err(invalid(format!("tasa de aprendizaje inválida: {lr}")));
     }
     let dir = output.parent().filter(|p| !p.as_os_str().is_empty());
     if output.is_dir() || dir.is_some_and(|d| !d.is_dir()) {
@@ -386,23 +399,31 @@ pub fn fit_segmenter(
             output.display()
         )));
     }
+    Ok(())
+}
 
-    report(FitProgress::Stage("apertura de archivos"));
+/// Abre los rásteres con sus etiquetas y devuelve también los nombres de las
+/// clases (sin fondo): una sola lista, en orden alfabético, para todas las
+/// imágenes. Sin `property` hay una clase, `"objeto"`.
+pub(crate) fn open(
+    images: &[FitImage],
+    property: Option<&str>,
+    rt: &tokio::runtime::Handle,
+    cancel: &CancelToken,
+) -> Result<(Vec<Source>, Vec<String>)> {
     let mut opened: Vec<(Arc<dyn BlockSource>, Layer)> = Vec::with_capacity(images.len());
     let mut names: Vec<String> = Vec::new();
     for im in images {
         cancel.check()?;
         let layer = Layer::read(&im.labels)?;
-        if let Some(p) = &o.class_property {
+        if let Some(p) = property {
             names.extend(class_values(&layer, p)?);
         }
         let src = rt.block_on(CogSource::open(&im.raster, &StoreOptions::default()))?;
         opened.push((Arc::new(src), layer));
     }
-    // Una sola lista de clases para todas las imágenes.
     names.sort();
     names.dedup();
-    let property = o.class_property.as_deref();
     let sources = opened
         .into_iter()
         .map(|(src, layer)| {
@@ -421,13 +442,36 @@ pub fn fit_segmenter(
             im.raster
         )));
     }
-    let mut classes = vec![BACKGROUND.to_string()];
-    match property {
-        Some(_) => classes.extend(names),
-        None => classes.push("objeto".into()),
+    if property.is_none() {
+        names = vec!["objeto".into()];
     }
+    Ok((sources, names))
+}
 
-    let [tr, va, te] = plan(&sources, images, o)?;
+/// Entrena un modelo de segmentación y lo guarda en `output`
+/// (`.safetensors`, listo para [`crate::prepare_segment`]).
+///
+/// Bloquea hasta terminar: llámelo desde un hilo propio que no sea del
+/// runtime `rt`. Toda la memoria sale de `budget`; `cancel` lo detiene antes
+/// del lote siguiente.
+pub fn fit_segmenter(
+    images: &[FitImage],
+    output: &Path,
+    o: &FitOptions,
+    rt: &tokio::runtime::Handle,
+    budget: &Arc<MemoryBudget>,
+    cancel: &CancelToken,
+    report: &dyn Fn(FitProgress<'_>),
+) -> Result<FitReport> {
+    check(images, output, &o.split(), o.lr)?;
+    report(FitProgress::Stage("apertura de archivos"));
+    let property = o.class_property.as_deref();
+    let (sources, names) = open(images, property, rt, cancel)?;
+    let bands = sources.first().map_or(0, |(s, _)| s.spec().bands);
+    let mut classes = vec![BACKGROUND.to_string()];
+    classes.extend(names);
+
+    let [tr, va, te] = plan(&sources, images, &o.split())?;
     let chips = [tr.len(), va.len(), te.len()];
 
     // Pesos de partida: un modelo FloRast trae metadatos; un encoder, no.
@@ -475,6 +519,7 @@ pub fn fit_segmenter(
         std: std.clone(),
         pixel_size: sources.first().and_then(|(s, _)| pixel_metres(s.as_ref())),
         tile: Some(o.chip),
+        min_size: None,
     };
     let samples = |items| {
         ChipSamples::new(
