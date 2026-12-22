@@ -1069,3 +1069,9 @@ CI en verde (2941567): pérdida igual a torchvision (diferencia relativa máxima
 completas. Prueba 06 con datos reales (OAM-TCD, 160/40/60 fotos, 5 épocas, 188 min): mAP de prueba 0,10 → 0,44,
 exhaustividad 0,24 → 0,58, precisión 0,16 → 0,21. Muchas cajas de más con el umbral 0,1; la validación aún subía en la
 última época. **No verificado:** la memoria real y la precisión con umbrales más altos.
+
+**Memoria al cancelar (2026-12-22).** La prueba completa de la wheel 0.0.6 falló una vez en la CI: al cancelar quedaban
+7 MB reservados. Las teselas que ya estaban en el pool de cómputo seguían descomprimiéndose y devolvían su reserva unos
+instantes después de que el trabajo se daba por terminado. Ahora `ComputePool` cuenta esas tareas abandonadas, no ejecuta
+las que seguían en cola, y `run_job` espera a las demás dentro de `DRAIN_DEADLINE`. Un bloque cancelado durante la lectura
+suelta su reserva antes de avisar.

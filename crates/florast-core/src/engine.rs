@@ -878,6 +878,9 @@ fn run_job(job: MapJob, mut ctx: JobContext, start: Instant) -> Result<JobOutput
             // Las cargas de teselas que este trabajo dejó a medias no las
             // terminará nadie: se sacan de la caché para devolver su memoria.
             ctx.cache.drop_unfinished();
+            // Las que ya se estaban descomprimiendo retienen su reserva hasta
+            // terminar: sin esta espera, el motor diría que hay memoria en uso.
+            ctx.compute.wait_abandoned(deadline);
             let stage = if e.is_cancelled() {
                 "cancelado"
             } else {
@@ -953,10 +956,12 @@ fn dispatch(a: DispatchArgs<'_>) {
         let fetched = match guarded {
             Ok(Ok(f)) => f,
             Ok(Err(e)) => {
+                drop(reservation); // antes de avisar: el motor da el bloque por terminado
                 let _ = tx.send((index, Err(e)));
                 return;
             }
             Err(p) => {
+                drop(reservation);
                 let msg = format!("panic en lectura: {}", panic_message(&*p));
                 let _ = tx.send((index, Err(FloRastError::internal(msg))));
                 return;
