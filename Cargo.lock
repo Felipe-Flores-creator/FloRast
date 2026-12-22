@@ -2793,6 +2793,7 @@ dependencies = [
  "florast-core",
  "florast-io",
  "florast-lidar",
+ "florast-ml",
  "florast-sr",
  "florast-stac",
  "florast-vector",
