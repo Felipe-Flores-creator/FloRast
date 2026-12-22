@@ -19,6 +19,28 @@ super-resolution and GeoAI**: tree detection, image segmentation and training of
 Status: **0.0.6, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
 `pip install florast` (64-bit Windows).
 
+## Open project, continuously updated
+
+- **See the tests:** [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas) is a public repository with real data, images of the results,
+  the code to repeat them and their limits (in Spanish).
+- **Contribute:** fork the repository, create a branch and open a pull request. How to:
+  [CONTRIBUTING.en.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.en.md). Bugs and ideas: [issues](https://github.com/Felipe-Flores-creator/FloRast/issues).
+- **Follow the changes:** FloRast is in active development; what is new in each version is listed under
+  [releases](https://github.com/Felipe-Flores-creator/FloRast/releases).
+
+## What it is for
+
+| You need | Use |
+|---|---|
+| Cloud-free Sentinel-2 NDVI, NDWI, NBR or EVI for an area and dates | `florast.composite` |
+| Raster statistics per polygon (farms, paddocks, watersheds) | `florast.zonal_stats` |
+| To merge drone orthophotos or elevation models | `florast.mosaic` |
+| LiDAR (LAS/LAZ) to DSM or DTM | `florast.lidar_to_raster` |
+| Sentinel-2 enhanced to 10, 5 or 2.5 m | `florast.super_resolve` |
+| To detect or count trees in aerial photos | `florast.detect_trees` |
+| To classify pixels with your own model (crowns, burned area, crops) | `florast.train_segmenter` and `florast.segment` |
+| To detect your own objects in aerial photos | `florast.train_detector` and `florast.detect_objects` |
+
 ## Using it from Python
 
 ```python

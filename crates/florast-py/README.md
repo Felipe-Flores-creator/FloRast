@@ -21,6 +21,28 @@ Estado: **0.0.6, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Pyth
 pip install florast
 ```
 
+## Proyecto abierto y en continua actualización
+
+- **Vea las pruebas:** [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas) es un repositorio público con datos reales, imágenes de los
+  resultados, el código para repetirlos y sus límites.
+- **Colabore:** haga un *fork*, cree una rama y abra un *pull request*. Cómo hacerlo:
+  [CONTRIBUTING.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.md). Errores e ideas: [issues](https://github.com/Felipe-Flores-creator/FloRast/issues).
+- **Siga los cambios:** FloRast está en desarrollo activo; lo nuevo de cada versión está en
+  [versiones](https://github.com/Felipe-Flores-creator/FloRast/releases).
+
+## Para qué sirve
+
+| Necesita | Use |
+|---|---|
+| NDVI, NDWI, NBR o EVI de Sentinel-2 sin nubes, para una zona y unas fechas | `florast.composite` |
+| Estadísticas de un ráster por polígono (predios, potreros, cuencas) | `florast.zonal_stats` |
+| Unir ortofotos de dron o modelos de elevación | `florast.mosaic` |
+| Pasar LiDAR (LAS/LAZ) a DSM o DTM | `florast.lidar_to_raster` |
+| Mejorar Sentinel-2 a 10, 5 o 2,5 m | `florast.super_resolve` |
+| Detectar o contar árboles en fotos aéreas | `florast.detect_trees` |
+| Clasificar píxeles con un modelo propio (copas, área quemada, cultivos) | `florast.train_segmenter` y `florast.segment` |
+| Detectar sus propios objetos en fotos aéreas | `florast.train_detector` y `florast.detect_objects` |
+
 ## Composición temporal de un índice
 
 ```python
@@ -186,6 +208,28 @@ Status: **0.0.6, under development (alpha)**. Wheel for **64-bit Windows**, Pyth
 ```
 pip install florast
 ```
+
+### Open project, continuously updated
+
+- **See the tests:** [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas) is a public repository with real data, images of the results,
+  the code to repeat them and their limits (in Spanish).
+- **Contribute:** fork the repository, create a branch and open a pull request. How to:
+  [CONTRIBUTING.en.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.en.md). Bugs and ideas: [issues](https://github.com/Felipe-Flores-creator/FloRast/issues).
+- **Follow the changes:** FloRast is in active development; what is new in each version is listed under
+  [releases](https://github.com/Felipe-Flores-creator/FloRast/releases).
+
+### What it is for
+
+| You need | Use |
+|---|---|
+| Cloud-free Sentinel-2 NDVI, NDWI, NBR or EVI for an area and dates | `florast.composite` |
+| Raster statistics per polygon (farms, paddocks, watersheds) | `florast.zonal_stats` |
+| To merge drone orthophotos or elevation models | `florast.mosaic` |
+| LiDAR (LAS/LAZ) to DSM or DTM | `florast.lidar_to_raster` |
+| Sentinel-2 enhanced to 10, 5 or 2.5 m | `florast.super_resolve` |
+| To detect or count trees in aerial photos | `florast.detect_trees` |
+| To classify pixels with your own model (crowns, burned area, crops) | `florast.train_segmenter` and `florast.segment` |
+| To detect your own objects in aerial photos | `florast.train_detector` and `florast.detect_objects` |
 
 ### Temporal composite of an index
 

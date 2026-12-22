@@ -19,6 +19,28 @@ superresolución de Sentinel-2 y GeoIA**: detección de árboles, segmentación 
 Estado: **0.0.6, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
 `pip install florast` (Windows de 64 bits).
 
+## Proyecto abierto y en continua actualización
+
+- **Vea las pruebas:** [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas) es un repositorio público con datos reales, imágenes de los
+  resultados, el código para repetirlos y sus límites.
+- **Colabore:** haga un *fork*, cree una rama y abra un *pull request*. Cómo hacerlo:
+  [CONTRIBUTING.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.md). Errores e ideas: [issues](https://github.com/Felipe-Flores-creator/FloRast/issues).
+- **Siga los cambios:** FloRast está en desarrollo activo; lo nuevo de cada versión está en
+  [versiones](https://github.com/Felipe-Flores-creator/FloRast/releases).
+
+## Para qué sirve
+
+| Necesita | Use |
+|---|---|
+| NDVI, NDWI, NBR o EVI de Sentinel-2 sin nubes, para una zona y unas fechas | `florast.composite` |
+| Estadísticas de un ráster por polígono (predios, potreros, cuencas) | `florast.zonal_stats` |
+| Unir ortofotos de dron o modelos de elevación | `florast.mosaic` |
+| Pasar LiDAR (LAS/LAZ) a DSM o DTM | `florast.lidar_to_raster` |
+| Mejorar Sentinel-2 a 10, 5 o 2,5 m | `florast.super_resolve` |
+| Detectar o contar árboles en fotos aéreas | `florast.detect_trees` |
+| Clasificar píxeles con un modelo propio (copas, área quemada, cultivos) | `florast.train_segmenter` y `florast.segment` |
+| Detectar sus propios objetos en fotos aéreas | `florast.train_detector` y `florast.detect_objects` |
+
 ## Uso desde Python
 
 ```python
