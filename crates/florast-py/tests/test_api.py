@@ -186,6 +186,35 @@ class SuperResolution(unittest.TestCase):
         self.assertIn("B12", str(cm.exception))
 
 
+class GeoIA(unittest.TestCase):
+    """Segmentación y detección: errores claros sin modelo (sin red ni pesos)."""
+
+    def test_model_info_missing_file(self):
+        with self.assertRaises(florast.FileError):
+            florast.model_info("no_existe.safetensors")
+
+    def test_model_info_rejects_non_florast_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "m.safetensors")
+            head = b'{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}'
+            with open(p, "wb") as f:
+                f.write(len(head).to_bytes(8, "little") + head + bytes(4))
+            with self.assertRaises(florast.InvalidInputError):
+                florast.model_info(p)
+
+    def test_segment_missing_model_fails_fast(self):
+        with self.assertRaises(florast.FileError):
+            florast.segment("x.tif", "no_existe.safetensors", "salida.tif")
+
+    def test_detect_trees_is_a_job(self):
+        det = florast.detect_trees("x.tif", "no_existe.safetensors")
+        self.assertTrue(det.wait(30))
+        self.assertTrue(det.done())
+        self.assertEqual(set(det.progress()), {"done", "total"})
+        with self.assertRaises(florast.FileError):
+            det.result()
+
+
 class Cancellation(unittest.TestCase):
     def test_cancel_at_random_times(self):
         """Cancela en instantes al azar (búsqueda, apertura, bloques): la

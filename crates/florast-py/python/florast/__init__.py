@@ -44,6 +44,16 @@ Superresolución de Sentinel-2 con aprendizaje automático (a 10, 5 o 2,5 m)::
 Elija ``resolution=10``, ``5`` o ``2.5``. Con ``index``, la salida es el índice
 en alta resolución (5 m por defecto): ``index="ndvi"`` o ``index=["nbr", "ndmi"]``
 
+Segmentación con un modelo propio (U-Net entrenada con FloRast o con PyTorch)::
+
+    print(florast.model_info("copas.safetensors"))
+    job = florast.segment("orto.tif", "copas.safetensors", "copas_clases.tif")
+
+Detección de árboles con los pesos de DeepForest, sin PyTorch::
+
+    det = florast.detect_trees("orto.tif", "deepforest.safetensors", "arboles.geojson")
+    cajas = det.result()          # lista de dicts: x0, y0, x1, y1, score, class
+
 Autor: Felipe Flores Cuadra (fundador y desarrollador). Licencia MIT, la
 misma de GDAL: uso libre, también comercial, conservando el aviso de autoría
 (ver ``LICENSE``). Contacto: felipe.ignacio.geo@gmail.com
@@ -55,6 +65,7 @@ __license__ = "MIT"
 from ._florast import (
     CancelledError,
     CorruptFileError,
+    DetectJob,
     Engine,
     FileError,
     FloRastError,
@@ -66,8 +77,11 @@ from ._florast import (
     OutOfMemoryError,
     UnsupportedError,
     composite,
+    detect_trees,
     lidar_to_raster,
+    model_info,
     mosaic,
+    segment,
     super_resolve,
     version,
     zonal_stats,
@@ -100,6 +114,7 @@ __all__ = [
     "CancelledError",
     "CorruptFileError",
     "DEFAULT_SCL_EXCLUDE",
+    "DetectJob",
     "Engine",
     "FileError",
     "FloRastError",
@@ -111,9 +126,12 @@ __all__ = [
     "OutOfMemoryError",
     "UnsupportedError",
     "composite",
+    "detect_trees",
     "lidar_to_raster",
+    "model_info",
     "mosaic",
     "read_zonal_csv",
+    "segment",
     "super_resolve",
     "version",
     "zonal_stats",

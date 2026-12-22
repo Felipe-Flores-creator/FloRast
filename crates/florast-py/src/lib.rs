@@ -16,11 +16,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use florast_core::{
-    Engine as CoreEngine, EngineOptions, FloRastError, JobHandle, JobOutput, MemoryLimit,
+    CancelToken, Engine as CoreEngine, EngineOptions, FloRastError, JobHandle, JobOutput, MemoryLimit,
     PrepareFn, Progress, RunOptions,
 };
 use florast_io::{CogOptions, Compression};
@@ -273,6 +274,7 @@ enum JobReport {
     Mosaic(Arc<Mutex<MosaicReport>>),
     Lidar(Arc<Mutex<LidarReport>>),
     SuperRes(Arc<Mutex<florast_sr::Report>>),
+    Segment(florast_ml::ModelInfo),
 }
 
 fn poisoned<T>(_: T) -> PyErr {
@@ -287,6 +289,7 @@ impl JobReport {
             Self::Mosaic(r) => r.lock().map_err(poisoned)?.warnings.clone(),
             Self::Lidar(r) => r.lock().map_err(poisoned)?.warnings.clone(),
             Self::SuperRes(r) => r.lock().map_err(poisoned)?.warnings.clone(),
+            Self::Segment(_) => Vec::new(),
         })
     }
 
@@ -365,6 +368,12 @@ impl JobReport {
                 d.set_item("bytes_read", bytes)?;
                 d.set_item("requests", reqs)?;
                 d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
+            }
+            Self::Segment(i) => {
+                d.set_item("arch", &i.arch)?;
+                d.set_item("classes", PyList::new(py, &i.classes)?)?;
+                d.set_item("bands", i.in_channels)?;
+                d.set_item("warnings", PyList::empty(py))?;
             }
         }
         Ok(d)
@@ -1018,6 +1027,310 @@ fn super_resolve(
     })
 }
 
+/// Metadatos de un modelo FloRast (`.safetensors`): arquitectura, bandas,
+/// clases, normalización, tamaño de píxel y tesela recomendada. Lee solo la
+/// cabecera del archivo.
+#[pyfunction]
+fn model_info<'py>(py: Python<'py>, model: PathBuf) -> PyResult<Bound<'py, PyDict>> {
+    guard(|| {
+        let i = florast_ml::ModelInfo::read(&model).map_err(to_py)?;
+        let d = PyDict::new(py);
+        d.set_item("arch", &i.arch)?;
+        d.set_item("bands", i.in_channels)?;
+        d.set_item("classes", PyList::new(py, &i.classes)?)?;
+        d.set_item("mean", PyList::new(py, &i.mean)?)?;
+        d.set_item("std", PyList::new(py, &i.std)?)?;
+        d.set_item("pixel_size", i.pixel_size)?;
+        d.set_item("tile", i.tile)?;
+        d.set_item("resnet", i.resnet)?;
+        Ok(d)
+    })
+}
+
+/// Segmentación semántica de un ráster completo con un modelo FloRast
+/// (`.safetensors` entrenado con FloRast o con PyTorch y sus metadatos), por
+/// teselas con solape y ventana de Hann: el resultado no depende del tamaño
+/// de bloque. Escribe un COG con la clase de cada píxel (255 = sin dato) o,
+/// con `probabilities=True`, una banda de probabilidad por clase. Vuelve de
+/// inmediato con un `Job`.
+#[pyfunction]
+#[pyo3(signature = (
+    raster, model, output, *, tile=None, overlap=None, probabilities=false,
+    tile_size=512, deflate_level=6, engine=None, on_progress=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn segment(
+    py: Python<'_>,
+    raster: &str,
+    model: PathBuf,
+    output: PathBuf,
+    tile: Option<usize>,
+    overlap: Option<usize>,
+    probabilities: bool,
+    tile_size: usize,
+    deflate_level: u32,
+    engine: Option<&Bound<'_, Engine>>,
+    on_progress: Option<Py<PyAny>>,
+) -> PyResult<Job> {
+    guard(|| {
+        let info = florast_ml::ModelInfo::read(&model).map_err(to_py)?;
+        let req = florast_ml::SegmentRequest {
+            input: raster.to_string(),
+            model,
+            output,
+            tile,
+            overlap,
+            probabilities,
+            cog: cog_options(tile_size, deflate_level),
+        };
+        launch(
+            py,
+            engine,
+            on_progress,
+            Box::new(move |p| florast_ml::prepare_segment(&req, p)),
+            JobReport::Segment(info),
+        )
+    })
+}
+
+/// Estado compartido de una detección en curso.
+struct DetectState {
+    done: AtomicUsize,
+    total: AtomicUsize,
+    result: Mutex<Option<Result<Vec<florast_ml::Detection>, FloRastError>>>,
+}
+
+/// Detección de árboles en segundo plano (ver `detect_trees`). Mismos
+/// métodos que `Job`: `progress()`, `cancel()`, `done()`, `wait(timeout)` y
+/// `result()`, que devuelve la lista de cajas.
+#[pyclass(frozen, module = "florast")]
+struct DetectJob {
+    state: Arc<DetectState>,
+    cancel: CancelToken,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+    _engine: Arc<CoreEngine>,
+}
+
+impl DetectJob {
+    fn finished(&self) -> bool {
+        self.state.result.lock().map(|r| r.is_some()).unwrap_or(true)
+    }
+
+    fn wait_inner(&self, timeout: Option<Duration>) -> bool {
+        let start = std::time::Instant::now();
+        while !self.finished() {
+            if timeout.is_some_and(|t| start.elapsed() >= t) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if let Ok(mut t) = self.thread.lock()
+            && let Some(h) = t.take()
+        {
+            let _ = h.join();
+        }
+        true
+    }
+}
+
+#[pymethods]
+impl DetectJob {
+    /// `{"done": parches hechos, "total": parches}`.
+    fn progress<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        d.set_item("done", self.state.done.load(Ordering::Relaxed))?;
+        d.set_item("total", self.state.total.load(Ordering::Relaxed))?;
+        Ok(d)
+    }
+
+    /// Pide cancelar (se detiene antes del siguiente parche).
+    fn cancel(&self) {
+        self.cancel.cancel();
+    }
+
+    /// `True` si terminó (bien, con error o cancelada).
+    fn done(&self) -> bool {
+        self.finished()
+    }
+
+    /// Espera hasta `timeout` segundos (o sin límite) con el GIL liberado.
+    #[pyo3(signature = (timeout=None))]
+    fn wait(&self, py: Python<'_>, timeout: Option<f64>) -> PyResult<bool> {
+        guard(|| {
+            let t = match timeout {
+                Some(s) if s.is_finite() && s >= 0.0 => Some(Duration::from_secs_f64(s)),
+                Some(_) => return Err(PyValueError::new_err("timeout debe ser ≥ 0")),
+                None => None,
+            };
+            Ok(py.detach(|| self.wait_inner(t)))
+        })
+    }
+
+    /// Espera y devuelve las cajas: lista de dicts con `x0`, `y0`, `x1`, `y1`
+    /// (píxeles del ráster), `score` y `class`.
+    fn result<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        guard(|| {
+            py.detach(|| self.wait_inner(None));
+            let r = self
+                .state
+                .result
+                .lock()
+                .map_err(|_| InternalError::new_err("estado de la detección envenenado"))?;
+            match &*r {
+                Some(Ok(v)) => {
+                    let out = PyList::empty(py);
+                    for b in v {
+                        let d = PyDict::new(py);
+                        d.set_item("x0", b.x0)?;
+                        d.set_item("y0", b.y0)?;
+                        d.set_item("x1", b.x1)?;
+                        d.set_item("y1", b.y1)?;
+                        d.set_item("score", b.score)?;
+                        d.set_item("class", b.class)?;
+                        out.append(d)?;
+                    }
+                    Ok(out)
+                }
+                Some(Err(e)) => Err(to_py(e.duplicate())),
+                None => Err(InternalError::new_err("la detección no terminó")),
+            }
+        })
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "DetectJob(parches {}/{}, terminado={})",
+            self.state.done.load(Ordering::Relaxed),
+            self.state.total.load(Ordering::Relaxed),
+            self.finished()
+        )
+    }
+}
+
+impl Drop for DetectJob {
+    fn drop(&mut self) {
+        // Soltar el objeto sin esperar cancela, como en `Job`.
+        self.cancel.cancel();
+    }
+}
+
+/// Detección de árboles con DeepForest (RetinaNet ResNet-50 FPN, pesos
+/// `weecology/deepforest-tree`, licencia MIT) en Rust, sin PyTorch. `model`
+/// es el `model.safetensors` de DeepForest. Recorre el ráster RGB (bandas
+/// 1 a 3, 8 bits) en parches de `patch` píxeles con solape `patch_overlap`,
+/// como `predict_tile` de DeepForest; la memoria de cada parche se reserva en
+/// el presupuesto del motor. Con `output` (`.geojson`) escribe las cajas en
+/// coordenadas del mapa. Vuelve de inmediato con un `DetectJob`.
+///
+/// Por defecto el nodata del ráster se ignora, como en DeepForest (en fotos
+/// de 8 bits suele ser 255, que también es el blanco); `use_nodata=True` lo
+/// respeta.
+#[pyfunction]
+#[pyo3(signature = (
+    raster, model, output=None, *, score_thresh=0.1, nms_thresh=0.05, patch=400,
+    patch_overlap=0.05, tile_nms=0.15, use_nodata=false, label="arbol", engine=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn detect_trees(
+    py: Python<'_>,
+    raster: String,
+    model: PathBuf,
+    output: Option<PathBuf>,
+    score_thresh: f32,
+    nms_thresh: f32,
+    patch: usize,
+    patch_overlap: f32,
+    tile_nms: f32,
+    use_nodata: bool,
+    label: &str,
+    engine: Option<&Bound<'_, Engine>>,
+) -> PyResult<DetectJob> {
+    let label = label.to_string();
+    guard(|| {
+        let engine = match engine {
+            Some(e) => Arc::clone(&e.get().inner),
+            None => default_engine(py)?,
+        };
+        let opts = florast_ml::DetectOptions {
+            score_thresh,
+            nms_thresh,
+            patch,
+            patch_overlap,
+            tile_nms,
+            use_nodata,
+            ..Default::default()
+        };
+        let state = Arc::new(DetectState {
+            done: AtomicUsize::new(0),
+            total: AtomicUsize::new(0),
+            result: Mutex::new(None),
+        });
+        let cancel = CancelToken::new();
+        let (st, eng, cn) = (Arc::clone(&state), Arc::clone(&engine), cancel.clone());
+        let thread = std::thread::Builder::new()
+            .name("florast-detect".into())
+            .spawn(move || {
+                let run = || -> Result<Vec<florast_ml::Detection>, FloRastError> {
+                    let weights = std::fs::metadata(&model)
+                        .map_err(|e| FloRastError::io(&model, e))?
+                        .len();
+                    let budget = eng.memory_budget();
+                    let _w = budget.try_reserve(2 * weights).ok_or_else(|| {
+                        FloRastError::OutOfMemory {
+                            needed: 2 * weights,
+                            context: "los pesos del detector: aumente el límite de memoria"
+                                .into(),
+                        }
+                    })?;
+                    let net = florast_ml::RetinaNetModel::load_safetensors(1, &model)?;
+                    let ctx = florast_core::SourceCtx {
+                        cache: eng.tile_cache(),
+                        compute: eng.compute(),
+                        budget,
+                    };
+                    eng.io_handle().block_on(async {
+                        let src = florast_io::CogSource::open(
+                            &raster,
+                            &florast_io::StoreOptions::default(),
+                        )
+                        .await?;
+                        let spec = florast_core::BlockSource::spec(&src).clone();
+                        let det = net
+                            .detect_raster_progress(&src, &opts, &ctx, &cn, &|d, t| {
+                                st.done.store(d, Ordering::Relaxed);
+                                st.total.store(t, Ordering::Relaxed);
+                            })
+                            .await?;
+                        if let Some(out) = &output {
+                            let g = florast_ml::to_geojson(
+                                &det,
+                                &spec.transform,
+                                &spec.crs,
+                                std::slice::from_ref(&label),
+                            );
+                            std::fs::write(out, g).map_err(|e| FloRastError::io(out, e))?;
+                        }
+                        Ok(det)
+                    })
+                };
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+                    .unwrap_or_else(|_| {
+                        Err(FloRastError::internal("la detección terminó con un panic"))
+                    });
+                if let Ok(mut slot) = st.result.lock() {
+                    *slot = Some(r);
+                }
+            })
+            .map_err(|e| InternalError::new_err(format!("no se pudo crear el hilo: {e}")))?;
+        Ok(DetectJob {
+            state,
+            cancel,
+            thread: Mutex::new(Some(thread)),
+            _engine: engine,
+        })
+    })
+}
+
 /// Versión de FloRast.
 #[pyfunction]
 fn version() -> &'static str {
@@ -1034,6 +1347,10 @@ fn _florast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mosaic, m)?)?;
     m.add_function(wrap_pyfunction!(lidar_to_raster, m)?)?;
     m.add_function(wrap_pyfunction!(super_resolve, m)?)?;
+    m.add_class::<DetectJob>()?;
+    m.add_function(wrap_pyfunction!(segment, m)?)?;
+    m.add_function(wrap_pyfunction!(detect_trees, m)?)?;
+    m.add_function(wrap_pyfunction!(model_info, m)?)?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add("FloRastError", py.get_type::<PyFloRastError>())?;
     m.add("CancelledError", py.get_type::<CancelledError>())?;

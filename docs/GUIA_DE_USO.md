@@ -470,6 +470,62 @@ Tenga presente:
 - **Memoria:** la red trabaja por bloques dentro del límite del `Engine`. Bastan 128 MiB para 2,5 m o para un NDVI a
   5 m, y 256 MiB para 10 m o las diez bandas a 5 m, sin importar el tamaño de la imagen.
 
+### 4.12 `florast.segment`: clasificar cada píxel con un modelo
+
+Aplica un modelo de segmentación (una U-Net) a un ráster completo y escribe un COG con la clase de cada
+píxel. El modelo es un archivo `.safetensors` que trae adentro todo lo necesario: bandas, normalización y
+nombres de las clases. Se entrena con FloRast (ejemplo `train_segmenter` en Rust) o con PyTorch
+(`tools/ml-ref/unet.py` guarda el mismo formato).
+
+```python
+print(florast.model_info("copas.safetensors"))
+# {'arch': 'resunet', 'bands': 3, 'classes': ['fondo', 'copa'], 'tile': 128, ...}
+
+job = florast.segment("orto.tif", "copas.safetensors", "copas_clases.tif")
+job.result()
+```
+
+| Parámetro | Qué es |
+|---|---|
+| `raster` | Ráster de entrada (COG o GeoTIFF en mosaicos, local o `http(s)://`) |
+| `model` | Modelo `.safetensors` de FloRast |
+| `output` | COG de salida: clase `0, 1, …` por píxel y 255 donde no hay dato |
+| `tile`, `overlap` | Tesela de trabajo y solape; por defecto los del modelo o 256, y 1/8 de la tesela |
+| `probabilities=True` | En vez de la clase, una banda de probabilidad por clase |
+
+- Trabaja por teselas con solape, y las mezcla con pesos suaves para que no se noten las uniones. El
+  resultado es **el mismo para cualquier tamaño de bloque**, y la memoria queda dentro del `Engine`.
+- `florast.model_info` lee solo la cabecera del archivo, sin cargar los pesos.
+
+### 4.13 `florast.detect_trees`: detectar árboles con DeepForest
+
+Corre el detector de árboles DeepForest (RetinaNet ResNet-50, pesos `weecology/deepforest-tree`,
+licencia MIT) **en Rust, sin PyTorch**. Los pesos se bajan una vez (unos 130 MB) desde
+`https://huggingface.co/weecology/deepforest-tree/resolve/main/model.safetensors`.
+
+```python
+det = florast.detect_trees("orto_10cm.tif", "model.safetensors", "arboles.geojson")
+while not det.wait(1):
+    print(det.progress())      # {'done': parches hechos, 'total': parches}
+cajas = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ...]
+```
+
+| Parámetro | Por defecto | Qué es |
+|---|---|---|
+| `output` | ninguno | GeoJSON con un rectángulo por árbol, en las coordenadas del ráster |
+| `score_thresh` | 0,1 | Puntaje mínimo (el de DeepForest) |
+| `patch`, `patch_overlap` | 400, 0,05 | Parches en que se recorre la foto, como `predict_tile` de DeepForest |
+| `use_nodata` | `False` | Respetar el valor sin dato del ráster (ver abajo) |
+
+- Devuelve un `DetectJob`, con los mismos métodos que `Job`: `progress()`, `cancel()`, `done()`,
+  `wait()` y `result()`.
+- La foto debe ser RGB de 8 bits (bandas 1, 2 y 3) y de alta resolución (DeepForest se entrenó con 10 cm).
+- Por defecto **se ignora el valor sin dato**, igual que DeepForest: en fotos de 8 bits suele ser 255, que
+  también es el blanco.
+- Memoria: los pesos ocupan unos 130 MB y cada parche unos 300 MB de trabajo.
+- La comparación con el DeepForest original sobre fotos reales está en la prueba 05 de
+  [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas).
+
 ---
 
 ## 5. Recetas
@@ -686,8 +742,9 @@ queda un archivo a medias.
 ## 7. Lo que todavía no hace
 
 - Solo Windows de 64 bits.
-- Desde Python hay cinco operaciones: composición temporal, estadísticas por polígono, mosaico, LiDAR
-  a ráster y superresolución. No hay todavía pendiente, reclasificación ni álgebra entre rásters.
+- Desde Python hay ocho operaciones: composición temporal, estadísticas por polígono, mosaico, LiDAR
+  a ráster, superresolución, segmentación, detección de árboles y lectura de modelos. Entrenar un modelo
+  todavía se hace desde Rust (ejemplo `train_segmenter`). No hay todavía pendiente, reclasificación ni álgebra entre rásters.
 - Polígonos solo en GeoJSON (un shapefile o GeoPackage se convierte en QGIS).
 - No hay mediana ni percentiles por polígono.
 - El modo aislado (`florast.isolated`) no incluye todavía el mosaico, LiDAR ni la superresolución.

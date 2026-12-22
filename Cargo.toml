@@ -59,6 +59,7 @@ florast-stac = { path = "crates/florast-stac" }
 florast-vector = { path = "crates/florast-vector" }
 florast-lidar = { path = "crates/florast-lidar" }
 florast-sr = { path = "crates/florast-sr" }
+florast-ml = { path = "crates/florast-ml" }
 # LAS/LAZ en Rust puro (MIT y Apache-2.0). Sin `laz-parallel`: usaría el pool
 # global de rayon, fuera del control de hilos del motor.
 las = { version = "0.11.3", features = ["laz"] }

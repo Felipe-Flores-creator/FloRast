@@ -473,6 +473,60 @@ Keep in mind:
 - **Memory:** the network works by blocks within the `Engine` limit. 128 MiB are enough for 2.5 m or an NDVI at
   5 m, and 256 MiB for 10 m or all ten bands at 5 m, whatever the size of the image.
 
+### 4.12 `florast.segment`: classify every pixel with a model
+
+Applies a segmentation model (a U-Net) to a whole raster and writes a COG with the class of each pixel.
+The model is a `.safetensors` file that carries everything it needs: bands, normalisation and class
+names. Train it with FloRast (the `train_segmenter` Rust example) or with PyTorch
+(`tools/ml-ref/unet.py` writes the same format).
+
+```python
+print(florast.model_info("crowns.safetensors"))
+job = florast.segment("ortho.tif", "crowns.safetensors", "crown_classes.tif")
+job.result()
+```
+
+| Parameter | What it is |
+|---|---|
+| `raster` | Input raster (COG or tiled GeoTIFF, local or `http(s)://`) |
+| `model` | FloRast `.safetensors` model |
+| `output` | Output COG: class `0, 1, …` per pixel, 255 where there is no data |
+| `tile`, `overlap` | Working tile and overlap; default the model's or 256, and 1/8 of the tile |
+| `probabilities=True` | One probability band per class instead of the class |
+
+- It works in overlapping tiles blended with smooth weights so seams do not show. The result is
+  **the same for any block size**, and memory stays within the `Engine`.
+- `florast.model_info` reads only the file header, not the weights.
+
+### 4.13 `florast.detect_trees`: detect trees with DeepForest
+
+Runs the DeepForest tree detector (RetinaNet ResNet-50, `weecology/deepforest-tree` weights, MIT
+licence) **in Rust, without PyTorch**. Download the weights once (about 130 MB) from
+`https://huggingface.co/weecology/deepforest-tree/resolve/main/model.safetensors`.
+
+```python
+det = florast.detect_trees("ortho_10cm.tif", "model.safetensors", "trees.geojson")
+while not det.wait(1):
+    print(det.progress())      # {'done': patches done, 'total': patches}
+boxes = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ...]
+```
+
+| Parameter | Default | What it is |
+|---|---|---|
+| `output` | none | GeoJSON with one rectangle per tree, in the raster's coordinates |
+| `score_thresh` | 0.1 | Minimum score (DeepForest's) |
+| `patch`, `patch_overlap` | 400, 0.05 | Patches the photo is walked in, as DeepForest's `predict_tile` |
+| `use_nodata` | `False` | Honour the raster's nodata value (see below) |
+
+- It returns a `DetectJob` with the same methods as `Job`: `progress()`, `cancel()`, `done()`, `wait()`
+  and `result()`.
+- The photo must be 8-bit RGB (bands 1, 2, 3) and high resolution (DeepForest was trained at 10 cm).
+- By default **the nodata value is ignored**, as DeepForest does: in 8-bit photos it is often 255, which
+  is also white.
+- Memory: about 130 MB for the weights and about 300 MB of working memory per patch.
+- The comparison with the original DeepForest on real photos is test 05 in
+  [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas).
+
 ---
 
 ## 5. Recipes
@@ -689,8 +743,9 @@ half-written file is left behind.
 ## 7. What it does not do yet
 
 - 64-bit Windows only.
-- From Python there are five operations: temporal composite, per-polygon statistics, mosaic, LiDAR to
-  raster and super-resolution.
+- From Python there are eight operations: temporal composite, per-polygon statistics, mosaic, LiDAR to
+  raster, super-resolution, segmentation, tree detection and reading model files. Training a model is
+  still done from Rust (the `train_segmenter` example).
   There is no slope, reclassification or raster algebra yet.
 - Polygons in GeoJSON only (a shapefile or GeoPackage can be converted in QGIS).
 - No per-polygon median or percentiles.

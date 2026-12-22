@@ -1009,3 +1009,23 @@ Causa encontrada: las fotos NEON declaran nodata 255 en RGB de 8 bits;
 `read_chip_with`. Configuración de DeepForest confirmada en el paquete real:
 umbral 0,1, NMS 0,05, 800/1333, ImageNet, top-k 1000, 300 detecciones.
 FloRast: RSS pico 283 MiB; 56 s frente a 16 s de PyTorch (optimizar).
+
+**Fase 5 (Python).** `florast.segment` (un `Job` del motor con
+`prepare_segment`), `florast.model_info` (solo la cabecera) y
+`florast.detect_trees`: la detección no es un `MapJob`, así que corre en un
+hilo propio (`DetectJob`: `progress`/`cancel`/`done`/`wait`/`result`, con el
+GIL liberado en las esperas y cancelación al soltarlo). Usa el presupuesto, la
+caché y el runtime de E/S del `Engine`, y reserva 2 × los pesos. El wheel
+incluye ahora `florast-ml` con `nn` (burn). CI GeoIA: construye el wheel y
+corre `test_api.py GeoIA` (errores claros sin modelo; sin red). Entrenar desde
+Python queda pendiente.
+
+**Fase 6 (documentación).** Guía de uso §4.12–4.13 (ES y EN) y límites
+actualizados. El PDF de la guía no se regeneró.
+
+**Segunda corrida (f8f8b15).** CI: RetinaNet frente a torchvision, logits
+máx 2,9e-6, regresión 1,9e-6, anclas idénticas; U-Net ResNet-18 frente a
+PyTorch 6e-8. Prueba 05 (FloRast_pruebas 6ee9d52): **688 de 688 cajas
+idénticas a DeepForest 2.1.0** (borde máx 6e-5 px, puntaje 9e-7); ambos 420
+aciertos de 592 (precisión 0,61, exhaustividad 0,71, IoU ≥ 0,4). FloRast 98 s
+frente a 25 s de PyTorch en 4 vCPU (pendiente optimizar); RSS pico 283 MiB.

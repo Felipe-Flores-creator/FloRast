@@ -6,8 +6,8 @@ on:
   push:
     branches: [main]
     paths: ["crates/florast-ml/**", "crates/florast-core/**", "crates/florast-io/**",
-            "crates/florast-vector/**", "tools/ml-ref/**", "Cargo.toml", "Cargo.lock",
-            ".github/workflows/geoia.yml"]
+            "crates/florast-vector/**", "crates/florast-py/**", "tools/ml-ref/**",
+            "Cargo.toml", "Cargo.lock", ".github/workflows/geoia.yml"]
   pull_request:
     paths: ["crates/florast-ml/**", "tools/ml-ref/**", "Cargo.toml", "Cargo.lock",
             ".github/workflows/geoia.yml"]
@@ -52,7 +52,19 @@ jobs:
         run: |
           cargo test --release -p florast-ml --features nn --no-fail-fast -- --nocapture 2>&1 | Tee-Object -FilePath test.log
           $code = $LASTEXITCODE
-          Select-String -Path test.log -Pattern "panicked at|^test .* FAILED|error(\[|:)" -Context 0,2 |
-            Select-Object -First 8 |
-            ForEach-Object { Write-Output "::error title=florast-ml::$($_.Line) $($_.Context.PostContext -join ' ')" }
+          if ($code -ne 0) {
+            Select-String -Path test.log -Pattern "panicked at|^test .* FAILED|^error" -Context 0,2 |
+              Select-Object -First 8 |
+              ForEach-Object { Write-Output "::error title=florast-ml::$($_.Line) $($_.Context.PostContext -join ' ')" }
+          }
           exit $code
+      - name: Wheel de Python y pruebas GeoIA de los bindings
+        shell: pwsh
+        run: |
+          python -m pip install "maturin>=1.16,<2"
+          .\crates\florast-py\build_wheel.ps1 -Maturin maturin -Python python -Out wheels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --target pyt (Get-ChildItem wheels\*.whl).FullName
+          python -I -X utf8 crates\florast-py\tests\test_api.py pyt GeoIA
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=florast-py::fallaron las pruebas GeoIA de Python"; exit 1 }
+          Write-Output "::notice title=florast-py::wheel con segment/detect_trees/model_info: pruebas GeoIA de Python OK"

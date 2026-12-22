@@ -318,6 +318,20 @@ impl RetinaNetModel {
         ctx: &SourceCtx<'_>,
         cancel: &CancelToken,
     ) -> Result<Vec<Detection>> {
+        self.detect_raster_progress(src, opts, ctx, cancel, &|_, _| {})
+            .await
+    }
+
+    /// Como [`RetinaNetModel::detect_raster`], avisando `(parches hechos,
+    /// total)` tras cada parche.
+    pub async fn detect_raster_progress(
+        &self,
+        src: &dyn BlockSource,
+        opts: &DetectOptions,
+        ctx: &SourceCtx<'_>,
+        cancel: &CancelToken,
+        progress: &(dyn Fn(usize, usize) + Sync),
+    ) -> Result<Vec<Detection>> {
         let spec = src.spec();
         if spec.bands < 3 {
             return Err(FloRastError::InvalidInput(format!(
@@ -339,7 +353,9 @@ impl RetinaNetModel {
             ChipGrid::new(w, h, size, stride)?.windows().collect()
         };
         let mut all = Vec::new();
-        for win in windows {
+        let total = windows.len();
+        progress(0, total);
+        for (i, win) in windows.into_iter().enumerate() {
             cancel.check()?;
             let (oh, ow) = resize_shape(win.height, win.width, opts.min_size, opts.max_size);
             let need = Self::scratch_bytes(oh.div_ceil(32) * 32, ow.div_ceil(32) * 32);
@@ -363,6 +379,7 @@ impl RetinaNetModel {
                 d.y1 += win.row as f32;
                 all.push(d);
             }
+            progress(i + 1, total);
         }
         Ok(nms(all, opts.tile_nms))
     }
