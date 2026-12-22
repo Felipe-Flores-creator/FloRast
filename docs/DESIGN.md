@@ -996,3 +996,16 @@ preprocesado, salidas crudas de los 5 niveles y anclas con torchvision (pesos
 aleatorios). Prueba 05 (FloRast_pruebas): FloRast frente al DeepForest de
 Python con los mismos pesos y fotos NEON, y ambos frente a la verdad (IoU ≥
 0,4). **Resultados pendientes.** Cota de memoria `scratch_bytes` sin medir.
+
+**Primera corrida (21b1d3e).** CI: fallaron las pruebas de conteo de
+parámetros, no la red: burn cuenta como parámetros la media y la varianza de
+BatchNorm (`RunningState` se visita con `visit_float`), PyTorch no. Las cifras
+esperadas suman ahora 2 × canales de BatchNorm. Prueba 05: FloRast 391/592
+aciertos (precisión 0,57, exhaustividad 0,66) frente a DeepForest 2.1.0 420/592
+(0,61 / 0,71); 618 de 681 cajas emparejadas, diferencia media de bordes 0,85 px.
+Causa encontrada: las fotos NEON declaran nodata 255 en RGB de 8 bits;
+`read_chip` lo volvía NaN (→ 0 en la red) mientras DeepForest usa 255.
+`DetectOptions::use_nodata` (por defecto `false`, como DeepForest) y
+`read_chip_with`. Configuración de DeepForest confirmada en el paquete real:
+umbral 0,1, NMS 0,05, 800/1333, ImageNet, top-k 1000, 300 detecciones.
+FloRast: RSS pico 283 MiB; 56 s frente a 16 s de PyTorch (optimizar).

@@ -61,7 +61,7 @@ pub mod train;
 pub mod unet;
 
 pub use augment::D4;
-pub use chip::{Chip, chip_bytes, read_chip};
+pub use chip::{Chip, chip_bytes, read_chip, read_chip_with};
 pub use dataset::{ChipRef, DatasetOptions, plan_dataset};
 pub use detect::{DetectOptions, Detection, match_boxes, to_geojson};
 pub use grid::ChipGrid;

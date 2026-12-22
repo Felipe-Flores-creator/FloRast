@@ -20,7 +20,7 @@ use burn::tensor::{Device, Tensor, TensorData};
 use florast_core::{BlockSource, CancelToken, FloRastError, Result, SourceCtx, Window};
 use ndarray::{Array3, ArrayView3};
 
-use crate::chip::read_chip;
+use crate::chip::read_chip_with;
 use crate::detect::{
     DetectOptions, Detection, LevelOutput, nms, postprocess, resize_bilinear, resize_shape,
 };
@@ -351,7 +351,7 @@ impl RetinaNetModel {
                         needed: need,
                         context: "la red de detección: baje `patch` o aumente el límite".into(),
                     })?;
-            let chip = read_chip(src, win, ctx, cancel).await?;
+            let chip = read_chip_with(src, win, ctx, cancel, opts.use_nodata).await?;
             let rgb = chip.image.slice_axis(
                 ndarray::Axis(0),
                 ndarray::Slice::from(0..3usize),
@@ -379,8 +379,9 @@ mod tests {
         // parámetros, sin γ/β de BatchNorm (FrozenBatchNorm2d los guarda como
         // búferes): 26 560 canales × 2 = 53 120. Con 1 clase, cls_logits pasa
         // de 819 a 9 salidas: − 810·(256·9 + 1) = − 1 867 050.
-        // 34 014 999 + 53 120 − 1 867 050 = 32 201 069 (burn cuenta γ/β).
+        // 34 014 999 + 53 120 − 1 867 050 = 32 201 069 (burn cuenta γ/β), más
+        // la media y la varianza de BatchNorm, que burn también cuenta: + 53 120.
         let m = RetinaNetModel::new(1).unwrap();
-        assert_eq!(m.num_params(), 32_201_069);
+        assert_eq!(m.num_params(), 32_201_069 + 53_120);
     }
 }

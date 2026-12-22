@@ -225,13 +225,17 @@ mod tests {
     #[test]
     fn shapes_and_param_counts_match_torchvision() {
         let d = Device::flex();
+        // burn cuenta también la media y la varianza de cada BatchNorm
+        // (`RunningState`); PyTorch no (son búferes). Por eso se suma
+        // 2 × (canales de BatchNorm) a la cifra de torchvision.
         let r18 = ResNet::<BasicBlock>::new(3, [2, 2, 2, 2], &d);
-        // torchvision resnet18 tiene 11 689 512 parámetros; sin fc (512·1000 + 1000):
-        // 11 176 512. Media y varianza de BatchNorm no son parámetros.
-        assert_eq!(r18.num_params(), 11_176_512);
+        // torchvision resnet18: 11 689 512 − fc (512·1000 + 1000) = 11 176 512;
+        // BatchNorm: 64 + 256 + 640 + 1280 + 2560 = 4800 canales.
+        assert_eq!(r18.num_params(), 11_176_512 + 2 * 4800);
         let r50 = ResNet::<Bottleneck>::new(3, [3, 4, 6, 3], &d);
-        // torchvision resnet50: 25 557 032 − (2048·1000 + 1000) = 23 508 032.
-        assert_eq!(r50.num_params(), 23_508_032);
+        // torchvision resnet50: 25 557 032 − (2048·1000 + 1000) = 23 508 032;
+        // BatchNorm: 64 + 1408 + 3584 + 10 240 + 11 264 = 26 560 canales.
+        assert_eq!(r50.num_params(), 23_508_032 + 2 * 26_560);
         let x = Tensor::<4>::from_data(TensorData::zeros::<f32, _>([1, 3, 64, 96]), &d);
         let f = r18.features(x);
         assert_eq!(f.c1.dims(), [1, 64, 32, 48]);

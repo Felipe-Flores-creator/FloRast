@@ -198,6 +198,17 @@ mod tests {
         drop(chip);
         assert_eq!(budget.used(), 0);
 
+        // El píxel (0, 0) de la banda 0 vale 0 = nodata: NaN con nodata, 0
+        // si se pide ignorarlo (para fotos donde el nodata es un color válido).
+        let w0 = Window::new(0, 0, 2, 2);
+        let a = futures::executor::block_on(read_chip(&src, w0, &ctx, &cancel)).unwrap();
+        assert!(a.image[[0, 0, 0]].is_nan());
+        let b = futures::executor::block_on(crate::read_chip_with(&src, w0, &ctx, &cancel, false))
+            .unwrap();
+        assert_eq!(b.image[[0, 0, 0]], 0.0);
+        assert_eq!(b.image[[0, 0, 1]], 1.0);
+        drop((a, b));
+
         // Nodata → NaN (el píxel (0, 0) de la banda 0 vale 0).
         let c0 =
             futures::executor::block_on(read_chip(&src, Window::new(0, 0, 16, 16), &ctx, &cancel))

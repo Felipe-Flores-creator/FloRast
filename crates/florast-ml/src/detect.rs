@@ -75,6 +75,10 @@ pub struct DetectOptions {
     pub tile_nms: f32,
     /// Valor que se divide a cada banda antes de normalizar (255 para 8 bits).
     pub scale: f32,
+    /// Respetar el nodata del ráster (los píxeles nodata entran a la red como
+    /// 0). Por defecto `false`, como DeepForest, que no lo mira: en fotos RGB
+    /// de 8 bits el nodata suele ser 255, que también es un color válido.
+    pub use_nodata: bool,
 }
 
 impl Default for DetectOptions {
@@ -90,6 +94,7 @@ impl Default for DetectOptions {
             patch_overlap: 0.05,
             tile_nms: 0.15,
             scale: 255.0,
+            use_nodata: false,
         }
     }
 }

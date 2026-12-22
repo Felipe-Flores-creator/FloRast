@@ -38,12 +38,27 @@ fn reserve(ctx: &SourceCtx<'_>, bytes: u64, what: &str) -> Result<Reservation> {
         })
 }
 
-/// Lee el chip `window` de `src` (todas sus bandas) como `f32`.
+/// Lee el chip `window` de `src` (todas sus bandas) como `f32`; los píxeles
+/// iguales al nodata del ráster quedan NaN.
 pub async fn read_chip(
     src: &dyn BlockSource,
     window: Window,
     ctx: &SourceCtx<'_>,
     cancel: &CancelToken,
+) -> Result<Chip> {
+    read_chip_with(src, window, ctx, cancel, true).await
+}
+
+/// Como [`read_chip`], pero con `use_nodata = false` el valor nodata
+/// declarado se conserva tal cual (solo los no finitos quedan NaN). Sirve
+/// cuando el nodata es también un valor válido: p. ej. fotos RGB de 8 bits
+/// con nodata 255, donde 255 es además el blanco.
+pub async fn read_chip_with(
+    src: &dyn BlockSource,
+    window: Window,
+    ctx: &SourceCtx<'_>,
+    cancel: &CancelToken,
+    use_nodata: bool,
 ) -> Result<Chip> {
     let spec = src.spec();
     if window.col + window.width > spec.width || window.row + window.height > spec.height {
@@ -62,7 +77,7 @@ pub async fn read_chip(
     let fetched = plan.start(load).await?;
     cancel.check()?;
     let block = fetched.decode(cancel)?;
-    let nodata = spec.nodata;
+    let nodata = if use_nodata { spec.nodata } else { None };
     let image = with_block!(&block, a => {
         let mut out = Vec::new();
         out.try_reserve_exact(a.len()).map_err(|_| FloRastError::OutOfMemory {

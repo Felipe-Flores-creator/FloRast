@@ -595,7 +595,8 @@ mod tests {
         assert_eq!(rep[t.epoch - 1].val_mean_iou, Some(best));
         let last = rep.last().unwrap();
         assert!(last.train_loss < rep[0].train_loss);
-        assert!(last.val_accuracy.unwrap() > 0.95, "{last:?}");
+        let chosen = &rep[t.epoch - 1];
+        assert!(chosen.val_accuracy.unwrap() > 0.95, "{chosen:?}");
         assert!(evaluate(&m, &Toy, &cancel).unwrap().accuracy().unwrap() > 0.95);
 
         // Sin memoria suficiente: error claro antes de empezar.

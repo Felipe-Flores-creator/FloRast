@@ -23,13 +23,13 @@ jobs:
     env:
       FLORAST_ML_REF: ${{ github.workspace }}\target\ml-ref
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.95"
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: PyTorch CPU (referencia)
@@ -47,4 +47,12 @@ jobs:
       - name: Pruebas (florast-ml, sin redes)
         run: cargo test -p florast-ml
       - name: Pruebas (florast-ml, con redes y referencia PyTorch)
-        run: cargo test --release -p florast-ml --features nn -- --nocapture
+        shell: pwsh
+        # Las fallas quedan como anotaciones públicas (los registros piden iniciar sesión).
+        run: |
+          cargo test --release -p florast-ml --features nn --no-fail-fast -- --nocapture 2>&1 | Tee-Object -FilePath test.log
+          $code = $LASTEXITCODE
+          Select-String -Path test.log -Pattern "panicked at|^test .* FAILED|error(\[|:)" -Context 0,2 |
+            Select-Object -First 8 |
+            ForEach-Object { Write-Output "::error title=florast-ml::$($_.Line) $($_.Context.PostContext -join ' ')" }
+          exit $code
