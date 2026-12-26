@@ -177,6 +177,45 @@ impl Labels {
         m
     }
 
+    /// Clase (`1..=n`) del polígono `i`, o 0 si no existe.
+    pub fn class_of(&self, i: usize) -> u8 {
+        self.class.get(i).copied().unwrap_or(0)
+    }
+
+    /// Como [`Labels::mask`], pero con el número del polígono más 1 (0 =
+    /// ninguno), para saber de cuál viene cada píxel.
+    pub fn ids(&self, w: Window) -> Array2<u32> {
+        let mut m = Array2::<u32>::zeros((w.height, w.width));
+        let mut scratch = Scratch::default();
+        for i in self.shapes.touching(w) {
+            self.shapes.spans(i, w, &mut scratch, |r, c0, c1| {
+                if let Some(s) = m
+                    .row_mut(r)
+                    .into_slice_memory_order()
+                    .and_then(|row| row.get_mut(c0..c1))
+                {
+                    s.fill(i as u32 + 1);
+                }
+            });
+        }
+        m
+    }
+
+    /// Píxeles que cubre cada polígono dentro del ráster.
+    pub fn pixel_counts(&self) -> Vec<u64> {
+        let mut scratch = Scratch::default();
+        (0..self.shapes.len())
+            .map(|i| {
+                let mut n = 0;
+                if let Some(w) = self.shapes.bounds(i) {
+                    self.shapes
+                        .spans(i, w, &mut scratch, |_, c0, c1| n += (c1 - c0) as u64);
+                }
+                n
+            })
+            .collect()
+    }
+
     /// Cajas del chip `w`, en orden del archivo. Se guarda una caja si su
     /// parte dentro del chip es al menos `min_visible` (0 a 1) de su área.
     pub fn boxes(&self, w: Window, min_visible: f64) -> Vec<BoxLabel> {

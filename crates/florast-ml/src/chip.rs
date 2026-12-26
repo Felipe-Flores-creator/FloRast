@@ -28,7 +28,7 @@ pub fn chip_bytes(bands: usize, size: usize) -> u64 {
     (bands as u64) * (size as u64) * (size as u64) * 4 + (size as u64) * (size as u64)
 }
 
-fn reserve(ctx: &SourceCtx<'_>, bytes: u64, what: &str) -> Result<Reservation> {
+pub(crate) fn reserve(ctx: &SourceCtx<'_>, bytes: u64, what: &str) -> Result<Reservation> {
     ctx.budget.check_fits(bytes, what)?;
     ctx.budget
         .try_reserve(bytes)

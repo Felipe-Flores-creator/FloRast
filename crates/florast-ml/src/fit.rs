@@ -16,16 +16,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use burn::tensor::Device;
 use florast_core::{
-    BlockSource, CancelToken, ComputePool, Crs, FloRastError, MemoryBudget, Result, SourceCtx,
-    TileCache,
+    CancelToken, ComputePool, FloRastError, MemoryBudget, Result, SourceCtx, TileCache,
 };
-use florast_io::{CogSource, StoreOptions};
-use florast_vector::Layer;
 
 use crate::chip::read_chip;
 use crate::dataset::{ChipRef, DatasetOptions, plan_dataset};
 use crate::grid::ChipGrid;
-use crate::labels::{Labels, class_values};
+use crate::images::{
+    BACKGROUND, FitImage, Source, check_images, check_output, invalid, open, pixel_metres,
+};
 use crate::metrics::ClassMetrics;
 use crate::model::{SegModel, SegNet};
 use crate::modelfile::ModelInfo;
@@ -33,20 +32,6 @@ use crate::resunet::{ResUNetConfig, ResUNetModel};
 use crate::split::{SpatialSplit, Split};
 use crate::train::{ChipSamples, EpochReport, Sample, Samples, TrainOptions, evaluate, train};
 use crate::unet::{UNetConfig, UNetModel};
-
-/// Nombre de la clase 0.
-const BACKGROUND: &str = "fondo";
-
-/// Una imagen con sus etiquetas.
-#[derive(Debug, Clone)]
-pub struct FitImage {
-    /// Ráster (ruta local o URL).
-    pub raster: String,
-    /// Polígonos etiquetados (GeoJSON).
-    pub labels: PathBuf,
-    /// División de la imagen entera; `None` = repartirla por bloques.
-    pub split: Option<Split>,
-}
 
 /// Cómo se cortan las imágenes en chips y se reparten.
 #[derive(Debug, Clone, Copy)]
@@ -150,21 +135,6 @@ pub struct FitReport {
     /// Métricas por clase en los chips de prueba, si los hay.
     pub test: Option<Vec<ClassMetrics>>,
 }
-
-pub(crate) fn invalid(m: impl Into<String>) -> FloRastError {
-    FloRastError::InvalidInput(m.into())
-}
-
-/// Tamaño de píxel en metros, si se sabe que el sistema es UTM WGS 84.
-pub(crate) fn pixel_metres(src: &dyn BlockSource) -> Option<f64> {
-    match src.spec().crs {
-        Crs::Epsg(32601..=32660 | 32701..=32760) => Some(src.spec().transform.0[1].abs()),
-        _ => None,
-    }
-}
-
-/// Imagen abierta con sus etiquetas.
-pub(crate) type Source = (Arc<dyn BlockSource>, Labels);
 
 /// Chips de cada división, como (imagen, chip).
 pub(crate) type Plan = [Vec<(usize, ChipRef)>; 3];
@@ -377,12 +347,7 @@ fn run<N: SegNet>(mut model: SegModel<N>, r: &Run<'_>) -> Result<Fitted> {
 
 /// Errores de uso, antes de abrir nada: entrenar toma mucho rato.
 pub(crate) fn check(images: &[FitImage], output: &Path, o: &SplitOptions, lr: f64) -> Result<()> {
-    let given = images.iter().filter(|i| i.split.is_some()).count();
-    if images.is_empty() || (given != 0 && given != images.len()) {
-        return Err(invalid(
-            "se necesita al menos una imagen, y la división se indica en todas o en ninguna",
-        ));
-    }
+    let given = check_images(images)?;
     if o.chip == 0 || (given == 0 && (o.block < o.chip || !o.block.is_multiple_of(o.chip))) {
         return Err(invalid(format!(
             "`block` ({}) debe ser múltiplo de `chip` ({})",
@@ -392,60 +357,7 @@ pub(crate) fn check(images: &[FitImage], output: &Path, o: &SplitOptions, lr: f6
     if !(lr.is_finite() && lr > 0.0) {
         return Err(invalid(format!("tasa de aprendizaje inválida: {lr}")));
     }
-    let dir = output.parent().filter(|p| !p.as_os_str().is_empty());
-    if output.is_dir() || dir.is_some_and(|d| !d.is_dir()) {
-        return Err(invalid(format!(
-            "no se puede escribir el modelo en '{}': la carpeta no existe o es una carpeta",
-            output.display()
-        )));
-    }
-    Ok(())
-}
-
-/// Abre los rásteres con sus etiquetas y devuelve también los nombres de las
-/// clases (sin fondo): una sola lista, en orden alfabético, para todas las
-/// imágenes. Sin `property` hay una clase, `"objeto"`.
-pub(crate) fn open(
-    images: &[FitImage],
-    property: Option<&str>,
-    rt: &tokio::runtime::Handle,
-    cancel: &CancelToken,
-) -> Result<(Vec<Source>, Vec<String>)> {
-    let mut opened: Vec<(Arc<dyn BlockSource>, Layer)> = Vec::with_capacity(images.len());
-    let mut names: Vec<String> = Vec::new();
-    for im in images {
-        cancel.check()?;
-        let layer = Layer::read(&im.labels)?;
-        if let Some(p) = property {
-            names.extend(class_values(&layer, p)?);
-        }
-        let src = rt.block_on(CogSource::open(&im.raster, &StoreOptions::default()))?;
-        opened.push((Arc::new(src), layer));
-    }
-    names.sort();
-    names.dedup();
-    let sources = opened
-        .into_iter()
-        .map(|(src, layer)| {
-            let l = Labels::new(&layer, src.spec(), property, property.map(|_| &names[..]))?;
-            Ok((src, l))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let bands = sources.first().map_or(0, |(s, _)| s.spec().bands);
-    if let Some((_, im)) = sources
-        .iter()
-        .zip(images)
-        .find(|((s, _), _)| s.spec().bands != bands)
-    {
-        return Err(invalid(format!(
-            "'{}' no tiene {bands} bandas, como la primera imagen",
-            im.raster
-        )));
-    }
-    if property.is_none() {
-        names = vec!["objeto".into()];
-    }
-    Ok((sources, names))
+    check_output(output)
 }
 
 /// Entrena un modelo de segmentación y lo guarda en `output`

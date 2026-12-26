@@ -23,9 +23,11 @@ burn = { version = "0.22.1", default-features = false, features = ["std", "flex"
 
 [features]
 default = []
+# Modelos clásicos (Random Forest, SVM): leen y escriben archivos, sin burn.
+classic = ["dep:florast-io", "dep:tokio"]
 # Modelos (U-Net, inferencia por teselas). Apagado por defecto para que los
 # datos (Fase 1) compilen sin burn.
-nn = ["dep:burn", "dep:florast-io", "dep:tokio"]
+nn = ["classic", "dep:burn"]
 
 [dev-dependencies]
 florast-io.workspace = true

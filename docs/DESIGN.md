@@ -1091,3 +1091,144 @@ las etiquetas sin salir de FloRast. Decisiones:
 
 Deuda: marcar en el panel la zona ya etiquetada para que el entrenamiento ignore el resto (hoy hay que recortar la
 imagen), overviews al escribir COG y textos del panel en inglés.
+
+## 10 octodecies. Modelos clásicos — Fase 0: investigación y diseño (2026-12-26)
+
+Objetivo (ver `prompt_florast_modelos_clasicos.md`): entrenar Random Forest y SVM con el mismo flujo que la U-Net y
+aplicarlos con `segment`. En esta fase se leyó código y se inspeccionaron datos; **no se compiló, entrenó ni midió
+ningún modelo**. Los tiempos y tamaños de más abajo son estimaciones.
+
+### Crates: qué se vio en su código
+
+| Crate | Por qué no alcanza |
+|---|---|
+| `linfa-ensemble` / `linfa-trees` 0.9.0 | Sortea las variables **por árbol**, no por nodo: no es el Random Forest habitual. La hoja guarda solo la clase, sin probabilidades. Usa `ndarray` 0.16 (FloRast, 0.17) |
+| `linfa-svm` 0.9.0 | Con kernel denso arma la matriz completa n × n. Hasta 10 millones de iteraciones o más, sin forma de cancelar |
+| `smartcore` 0.9.1, bosque | El más completo: semilla, pesos, probabilidades, importancia. Pero los nodos son privados (solo se sacan serializando con serde) y no se puede cancelar |
+| `smartcore` 0.9.1, SVM | La caché del kernel es un `HashMap` sin límite de tamaño. Multiclase por votos, sin probabilidades |
+| `biosphere` 0.4.2 | Solo regresión; crea su propio pool de rayon |
+| `perpetual` 2.7.1 | Solo boosting; crea su propio pool de rayon |
+
+Ninguno ofrece cancelación ni un límite de memoria.
+
+**Propuesta: implementación propia** en `florast-ml`, con scikit-learn 1.10.0 (BSD-3-Clause) como referencia solo en la
+CI. Única dependencia directa nueva: `safetensors` 0.8.0 (Apache-2.0, MSRV 1.80), que ya está en `Cargo.lock` por burn.
+Alternativa: `smartcore` para entrenar el bosque, árbol por árbol, y convertir su salida serializada. Ahorra
+código, pero ata el formato a detalles internos ajenos y no resuelve el SVM.
+
+### Decisiones de diseño
+
+1. **Sin burn.** Feature nueva `classic` (`florast-io`, `tokio`, `safetensors`), y `nn` = `classic` + burn. `FitImage`,
+   `open` y `check` salen de `fit.rs` a un módulo común. Así los modelos clásicos se compilan y prueban rápido.
+2. **Lo no etiquetado.** `unlabeled="ignore"` por defecto: sin clase `"fondo"`, mínimo dos clases, y lo no cubierto no
+   cuenta ni al entrenar ni al medir. Con `"background"` se comporta como la U-Net.
+3. **Ventanas propias, no `ChipGrid`.** `ChipGrid` solapa los chips (paso = mitad por defecto) y pega el último al
+   borde, así que repetiría píxeles en la muestra y en las métricas; además rechaza rásteres menores que un chip.
+   Se recorren los bloques de `SpatialSplit` recortados al ráster: cada píxel, una vez. No hace falta `chip`.
+4. **Fuga entre divisiones.** Con texturas de radio `r`, dos píxeles comparten vecinos hasta una distancia `2r`. Se
+   descartan de entrenamiento los píxeles a `2r` o menos de un bloque de otra división; prueba queda completa.
+   No detecta imágenes distintas que se pisan entre sí: eso se advierte en la guía.
+5. **Muestreo.** Cada píxel recibe una prioridad calculada con (semilla, imagen, fila, columna) y se conservan las
+   `samples_per_class` mejores de cada clase. El resultado no depende del orden ni de los hilos, y la memoria es
+   fija. La prioridad se pondera por 1 / píxeles del polígono, para que un polígono enorme no ocupe toda la muestra.
+6. **Variables** (`features.rs`), sobre valores originales y con la misma función al entrenar y al aplicar: bandas,
+   índices `(a − b)/(a + b)` (0 si la suma es 0), ExG, y media y desviación en ventana. La lista va en el modelo.
+7. **Sin dato: se cambia la propuesta del prompt.** Si bastara con que faltara *una* banda, se perderían píxeles
+   válidos: las fotos NEON declaran nodata = 255, que también es el blanco. Medido en las 18 fotos de la prueba 04:
+   en TEAK_718, 11,19 % de los píxeles tiene alguna banda en 255 y solo 0,04 % las tres; en TEAK_049, 3,46 % y
+   0,11 %. **Regla: falta el píxel solo si faltan todas las bandas**, como en la U-Net; si no, se usa el valor tal
+   cual. Un valor no finito (NaN) sí anula el píxel. Las texturas saltan a los vecinos sin dato.
+8. **Inferencia.** Fuente de bloques propia (`PixelClassification`): lee la ventana más `r` y predice cada píxel una
+   vez. `tile` y `overlap` no aplican: si se indican con un modelo clásico, `segment` da error.
+9. **Formato.** `ModelInfo` suma un campo opcional `classic` (tipo, variables, parámetros, normalización del SVM).
+   `version` sigue en 1: los modelos actuales se leen igual, y FloRast 0.0.6 rechaza los nuevos con «arquitectura
+   no soportada». Los hijos de un nodo deben tener índice mayor que su padre: eso descarta ciclos al cargar.
+
+### Random Forest
+
+- División exacta con Gini, sorteo de √p variables **por nodo**, bootstrap por pesos y votación por promedio de las
+  probabilidades de las hojas, como scikit-learn.
+- Semilla de cada árbol = mezcla de (semilla, número de árbol): igual resultado con cualquier número de hilos. Los
+  árboles corren en el `ComputePool` del motor, tantos a la vez como quepan en el presupuesto; la cancelación se
+  revisa en cada nodo y se espera a las tareas en curso antes de devolver.
+- Umbrales en `f32` redondeados hacia abajo: para entradas `f32`, `x ≤ umbral` da lo mismo que con el umbral `f64` de
+  scikit-learn. Los modelos exportados deberían coincidir en cada hoja.
+- No usa validación: `val_fraction` = 0 por defecto en este modelo. En prueba se miden todos los píxeles etiquetados.
+
+### SVM
+
+- Uno contra el resto, con SMO. La matriz de kernel es la misma para todas las clases, así que se comparte su caché
+  (por filas, tamaño fijo reservado en el presupuesto, descarte de la menos usada).
+- Variables normalizadas con la muestra de entrenamiento. `gamma` por defecto = 1 / número de variables.
+- RBF limitado a 2 000 muestras por clase por defecto; más, solo si se pide.
+- **Probabilidades:** softmax con una sola escala, ajustada con los bloques de validación. Con Platt por clase, la
+  más probable puede no ser la que elige `segment`; con una escala común siempre coinciden. Sin validación, el
+  modelo sirve para clases y `probabilities=True` da un error claro.
+
+### Costo estimado (no verificado; se mide en la CI)
+
+| | Cuenta | Orden de magnitud |
+|---|---|---|
+| Bosque, aplicar a 100 Mpx | 100 árboles × ~20 niveles = 2 000 pasos por píxel, a 2–5 ns | 7–17 min con 1 hilo |
+| SVM RBF, aplicar a 100 Mpx | 2 000 vectores × 10 variables + 2 000 exponenciales por píxel | 10–40 min con 1 hilo |
+| SVM RBF, matriz de 24 000 muestras | n² × 4 bytes | 2,1 GiB: por eso la caché tiene tamaño fijo |
+| Bosque, archivo | 100 árboles × hasta ~10 000 nodos | decenas de MB como máximo |
+
+Contra lo que suponía el prompt, el bosque tampoco es barato en un ortomosaico. Si la medida lo confirma, se
+evaluará limitar la profundidad o el número de árboles por defecto. Nyström queda para la Fase 3, solo si hace falta.
+
+### API
+
+`train_classifier` como en el prompt, con estos cambios: sin `chip`; `block=512`; `val_fraction` según el modelo; `samples_per_class`
+5 000 (2 000 con RBF). Los parámetros de otro modelo dan error. `TrainJob.result()` trae
+`classes`, `samples` por clase y división, `test`, `val`, `importance` (bosque) y `warnings`, por ejemplo «la clase X no
+quedó en prueba». Una clase sin muestras de entrenamiento es un error.
+
+### Datos para la evidencia
+
+- **Prueba 07, área quemada de Penco** (principal; 6 bandas de Sentinel-2, `unlabeled="background"`). Referencias ya
+  medidas: IoU 0,66 la U-Net y 0,65 dNBR. La mejora posible es poca: los dos mapas ya coinciden mucho entre sí.
+- **Prueba 04, copas NEON** (caso difícil, RGB). Referencias: 0,45 la U-Net y 0,42 ExG. La forma de las copas importa,
+  así que es razonable esperar que un modelo por píxel no gane.
+- **Nuevo: Kulen, Camboya** (Zenodo 18547836, CC-BY-4.0, 57 KB). Las dos anteriores tienen solo dos clases; ésta cubre
+  el uso típico: 437 polígonos, 12 clases, revisados en terreno en marzo-abril de 2021. Hay Sentinel-2 del
+  09-03-2021 con 0,5 % y 1,2 % de nubes en las dos teselas principales. Límites vistos al abrirlo: «Rubber plantation» tiene 2
+  polígonos y no alcanza para tres divisiones; los de «Cashew plantation» son chicos (mediana 0,2 ha, unos 20 píxeles
+  de 10 m); el borde sur queda fuera de esas dos teselas. Falta comprobar que los polígonos calcen con la imagen.
+
+### CI propuesta
+
+Un trabajo aparte en `geoia.yml`, en paralelo con el actual (que tarda de 5 a 8 min): `windows-latest`, `--features classic`
+sin burn, con scikit-learn para generar las referencias en `tools/ml-ref`. Las pruebas de Python siguen en el trabajo
+actual. La prueba con datos reales va en `FloRast_pruebas`, con su propio workflow que no toca los de las pruebas 04 y 07.
+
+### Decisiones del usuario (2026-12-26): aprobadas las tres
+
+1. Implementación propia, con `safetensors` como única dependencia directa nueva.
+2. Trabajo nuevo en `geoia.yml`, con scikit-learn solo en la CI.
+3. Kulen como prueba multiclase, además de las pruebas 04 y 07.
+
+### Fase 1: base común (2026-12-26)
+
+- `images.rs` (feature `classic`): `FitImage`, `open` y las revisiones de entrada, movidas desde `fit.rs` sin cambiar su
+  lógica. `nn` ahora incluye `classic`. `safetensors` entra en la Fase 2, cuando haya un modelo que guardar.
+- `features.rs`: `FeatureSet` (bandas, índices, ExG, media y desviación en ventana). Las texturas suman los vecinos
+  siempre en el mismo orden, sin sumas acumuladas: su redondeo dependería de dónde empieza el bloque.
+- `sampling.rs`: `PixelData` (ventanas sin solape, clase de cada píxel, lectura de variables) y `sample_pixels`.
+- `Labels` suma `ids`, `class_of` y `pixel_counts`.
+
+**Cambios respecto del diseño aprobado:**
+
+- *Sin dato según el tipo.* «Faltan todas las bandas» se justifica en enteros sin signo, donde el nodata puede ser un
+  color. En rásteres con signo o decimales suele ser un valor imposible (−9999): tomarlo como dato arruinaría las
+  texturas y la normalización del SVM. Ahí basta con que falte **una** banda.
+- *La distancia `2r` también separa validación de prueba*, no solo entrenamiento del resto.
+- `block` debe ser mayor que `2r`; si no, error.
+
+**Pruebas (en el PC, sintéticas, 0,13 s):** 41 en verde, 10 de ellas nuevas. Verifican: variables contra su definición, también en
+los bordes; resultado idéntico bit a bit con cuatro particiones en bloques; ningún píxel repetido; misma semilla,
+misma muestra, sin importar el orden; reparto entre polígonos (uno de 10 000 píxeles no ahoga a diez de 100); ningún
+vecino compartido entre divisiones; memoria devuelta al terminar, al cancelar y cuando no cabe.
+
+**No verificado:** lectura de archivos reales y memoria real. Las pruebas usan rásteres en memoria; con COG se
+probará en la Fase 2, de punta a punta.

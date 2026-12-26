@@ -36,22 +36,37 @@
 //! - `RetinaNetModel` (feature `nn`): ResNet-50 + FPN que carga los pesos de
 //!   DeepForest.
 
+//!
+//! Modelos clásicos (Random Forest, SVM), §10 octodecies, sin burn:
+//!
+//! - [`FeatureSet`]: variables de cada píxel (bandas, índices, texturas),
+//!   las mismas al entrenar y al aplicar.
+//! - [`sample_pixels`]: muestra de píxeles etiquetados, repartida entre
+//!   polígonos, con memoria fija y sin fuga entre divisiones.
+//! - `images` (feature `classic`): abrir imágenes y etiquetas.
+
 #![warn(missing_docs)]
 
 pub mod augment;
 pub mod chip;
 pub mod dataset;
 pub mod detect;
+pub mod features;
 #[cfg(feature = "nn")]
 pub mod fit;
 #[cfg(feature = "nn")]
 pub mod fit_detector;
 pub mod grid;
+#[cfg(feature = "classic")]
+// Sin `nn` todavía no hay quien use todo el módulo (Fase 2).
+#[cfg_attr(not(feature = "nn"), allow(dead_code))]
+pub mod images;
 #[cfg(feature = "nn")]
 pub mod job;
 pub mod labels;
 pub mod metrics;
 pub mod modelfile;
+pub mod sampling;
 pub mod segment;
 pub mod split;
 #[cfg(feature = "nn")]
@@ -79,8 +94,11 @@ pub use fit_detector::{
     DetectorEpoch, DetectorOptions, DetectorReport, detector_info, fit_detector,
 };
 #[cfg(feature = "nn")]
-pub use fit::{Arch, FitImage, FitOptions, FitProgress, FitReport, fit_segmenter};
+pub use fit::{Arch, FitOptions, FitProgress, FitReport, fit_segmenter};
+pub use features::{Feature, FeatureSet, Missing};
 pub use grid::ChipGrid;
+#[cfg(feature = "classic")]
+pub use images::FitImage;
 #[cfg(feature = "nn")]
 pub use job::{SegmentRequest, load_model, prepare as prepare_segment};
 #[cfg(feature = "nn")]
@@ -92,6 +110,9 @@ pub use resunet::{ResUNetConfig, ResUNetModel};
 pub use labels::{BoxLabel, Labels, class_values};
 pub use metrics::{ClassMetrics, Confusion};
 pub use modelfile::ModelInfo;
+pub use sampling::{
+    PixelData, PixelImage, PixelSplit, SampleOptions, SampleSet, Unlabeled, sample_pixels,
+};
 pub use segment::{NODATA_CLASS, SegmentOptions, SegmentOutput, Segmentation, Segmenter};
 pub use split::{SpatialSplit, Split};
 #[cfg(feature = "nn")]
