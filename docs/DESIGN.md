@@ -1075,3 +1075,19 @@ exhaustividad 0,24 → 0,58, precisión 0,16 → 0,21. Muchas cajas de más con 
 instantes después de que el trabajo se daba por terminado. Ahora `ComputePool` cuenta esas tareas abandonadas, no ejecuta
 las que seguían en cola, y `run_job` espera a las demás dentro de `DRAIN_DEADLINE`. Un bloque cancelado durante la lectura
 suelta su reserva antes de avisar.
+
+**Panel de etiquetado (2026-12-25).** `label_segmentation` / `label_detection` (y `python -m florast label-…`): dibujar
+las etiquetas sin salir de FloRast. Decisiones:
+
+- *Navegador y no una ventana propia*: solo usa la biblioteca estándar de Python (`http.server`) y una página sin
+  dependencias. Tkinter no viene en todos los Python y no mueve bien una imagen grande.
+- *Lectura*: `florast_io::Preview` entrega teselas RGBA de 256 px desde la overview más chica que alcance
+  (`CogSource::overviews`); sin overviews lee la resolución completa por partes y promedia. Todo dentro del
+  presupuesto del motor. Es solo para mostrar: no toca lo que leen los trabajos.
+- *Seguridad*: escucha en `127.0.0.1`, con una clave por sesión en la dirección y comprobación de `Host`; la página
+  no puede pedir nada a otro sitio (CSP).
+- *No perder trabajo*: guarda solo, con archivo temporal y reemplazo; el original de un archivo ajeno queda en `.bak`;
+  se conservan sus demás atributos y los elementos sin geometría; solo guarda la última pestaña abierta.
+
+Deuda: marcar en el panel la zona ya etiquetada para que el entrenamiento ignore el resto (hoy hay que recortar la
+imagen), overviews al escribir COG y textos del panel en inglés.

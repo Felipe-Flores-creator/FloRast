@@ -122,7 +122,9 @@ promedio de cada píxel original se conserva.
 Todo el flujo dentro de FloRast, en Rust y en CPU: **sin PyTorch, sin GDAL y sin tarjeta gráfica**.
 
 ```python
-# 1. Etiquetar: FloRast propone las copas y usted las corrige en QGIS.
+# 1. Etiquetar a mano en un panel del navegador: polígonos (label_segmentation) o cajas (label_detection).
+florast.label_segmentation("orto.tif", "copas.geojson", ["copa"]).result()
+#    O que FloRast proponga las copas, para corregirlas en ese panel (class_property="class") o en QGIS.
 florast.detect_trees("orto.tif", "deepforest.safetensors", "copas.geojson", shape="ellipse").result()
 
 # 2. Entrenar con sus imágenes y polígonos, y segmentar otra imagen.

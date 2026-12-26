@@ -122,7 +122,9 @@ original pixel is preserved.
 The whole workflow inside FloRast, in Rust and on the CPU: **no PyTorch, no GDAL and no graphics card**.
 
 ```python
-# 1. Label: FloRast proposes the tree crowns and you correct them in QGIS.
+# 1. Label by hand in a browser panel: polygons (label_segmentation) or boxes (label_detection).
+florast.label_segmentation("ortho.tif", "crowns.geojson", ["crown"]).result()
+#    Or let FloRast propose the crowns, to correct them in that panel (class_property="class") or in QGIS.
 florast.detect_trees("ortho.tif", "deepforest.safetensors", "crowns.geojson", shape="ellipse").result()
 
 # 2. Train on your own images and polygons, then segment another image.

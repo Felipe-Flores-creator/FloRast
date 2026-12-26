@@ -82,7 +82,7 @@ struct Inner {
     id: u64,
     loc: Location,
     reader: GuardedReader,
-    tiff: TIFF,
+    tiff: Arc<TIFF>,
     ifd: usize,
     full_width: usize,
     full_height: usize,
@@ -205,12 +205,12 @@ impl CogSource {
         .map_err(|p| corrupt_from_panic(&loc.url, "cabecera TIFF malformada", &*p))?;
         let tiff = parsed.map_err(err)?;
         let from = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            Self::from_parts(loc.clone(), reader, tiff, 0)
+            Self::from_parts(loc.clone(), reader, Arc::new(tiff), 0)
         }));
         from.map_err(|p| corrupt_from_panic(&loc.url, "cabecera TIFF malformada", &*p))?
     }
 
-    fn from_parts(loc: Location, reader: GuardedReader, tiff: TIFF, ifd: usize) -> Result<Self> {
+    fn from_parts(loc: Location, reader: GuardedReader, tiff: Arc<TIFF>, ifd: usize) -> Result<Self> {
         let corrupt = |d: String| FloRastError::CorruptFile {
             url: loc.url.clone(),
             detail: d,
@@ -426,6 +426,45 @@ impl CogSource {
     /// Número de IFD (resolución completa + overviews).
     pub fn ifd_count(&self) -> usize {
         self.inner.tiff.ifds().len()
+    }
+
+    /// Overviews del archivo (la misma imagen a menor resolución), de mayor a
+    /// menor tamaño. No lee nada: usa las cabeceras ya cargadas. Se omiten las
+    /// máscaras, las miniaturas con otras bandas u otra proporción y las que
+    /// FloRast no sabe leer. Su georreferencia no es válida: solo sirven para
+    /// mostrar la imagen.
+    pub fn overviews(&self) -> Vec<Self> {
+        let i = &self.inner;
+        let (w, h) = (i.full_width as f64, i.full_height as f64);
+        let mut out: Vec<Self> = i
+            .tiff
+            .ifds()
+            .iter()
+            .enumerate()
+            .filter(|(k, d)| {
+                *k != i.ifd
+                    && d.new_subfile_type()
+                        .is_some_and(|t| t & 1 != 0 && t & 4 == 0)
+            })
+            .filter_map(|(k, _)| {
+                std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    Self::from_parts(i.loc.clone(), i.reader.clone(), Arc::clone(&i.tiff), k)
+                }))
+                .ok()?
+                .ok()
+            })
+            .filter(|o| {
+                let (ow, oh) = (o.spec.width as f64, o.spec.height as f64);
+                o.inner.samples == i.samples
+                    && o.inner.dtype == i.dtype
+                    && ow < w
+                    // El alto esperado, con el redondeo del que la escribió.
+                    && (h * ow / w - oh).abs() <= 2.0
+            })
+            .map(|o| o.with_nodata(self.spec.nodata))
+            .collect();
+        out.sort_by_key(|o| std::cmp::Reverse(o.spec.width));
+        out
     }
 
     /// Restringe la fuente a una subventana (la georreferencia se ajusta).

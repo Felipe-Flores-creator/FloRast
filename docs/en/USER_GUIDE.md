@@ -533,6 +533,8 @@ boxes = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 Trains a U-Net on your images and polygons, on the CPU and without PyTorch. The saved file works directly
 with `florast.segment`. Needs version 0.0.6 or later.
 
+**To label without leaving FloRast**, use `florast.label_segmentation` (see 4.16).
+
 **Labelling in QGIS:**
 
 1. Open the image and create a polygon layer in the **same coordinate system**, with a text attribute for
@@ -621,6 +623,57 @@ florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines_found.geoj
   photos of 40 × 40 m and 5 epochs, on 60 photos from flights it never saw, it found 442 of 708 trees; DeepForest without
   tuning, 183. But it also drew 1,745 boxes that match no labelled tree (998 before). Raise `score_thresh` for fewer
   extra boxes, at the cost of missing some trees. It took 3 hours on a GitHub server, without a graphics card.
+
+### 4.16 `florast.label_segmentation` and `florast.label_detection`: label by hand
+
+They open a panel in the browser to draw the training labels on the image: **polygons** for segmentation and
+**boxes** for detection. The panel's text is in Spanish. They need a version later than 0.0.6.
+
+```python
+r = florast.label_segmentation("ortho.tif", "crowns.geojson", ["pine", "weed"]).result()
+florast.train_segmenter([("ortho.tif", r["output"])], "crowns.safetensors",
+                        class_property=r["class_property"]).result()
+
+r = florast.label_detection("ortho.tif", "pines.geojson", ["pine"]).result()
+florast.train_detector([("ortho.tif", r["output"])], "pines.safetensors", "model.safetensors",
+                       class_property=r["class_property"]).result()
+```
+
+The same from the terminal, without writing code:
+
+```
+python -m florast label-segmentation ortho.tif crowns.geojson --classes pine,weed
+python -m florast label-detection ortho.tif pines.geojson --classes pine
+```
+
+| Parameter | Default | What it is |
+|---|---|---|
+| `raster` | required | GeoTIFF or COG, local or `http(s)://`, with an EPSG code |
+| `output` | `<image>_etiquetas.geojson` | Where labels are saved. If it exists, it is opened for correction |
+| `classes` | `"objeto"` | Class names. More can be added in the panel |
+| `class_property` | `"clase"` | GeoJSON attribute that holds the class |
+| `bands` | `(1, 2, 3)` | Bands shown as red, green and blue, from 1. They can be changed in the panel |
+| `open_browser` | `True` | With `False` the browser is not opened: the address is in `.url` |
+
+**In the panel:**
+
+- **Polygon:** click by click, then double click or Enter to close; or drag to draw freehand.
+  **Box:** drag from one corner to the other.
+- The wheel zooms; the right button moves the image. Keys `1` to `9`: class. `D`, `S` and `M`: draw, select and
+  move. `Delete` removes, `Ctrl+Z` undoes.
+- A selected shape can be moved, given another class, or corrected point by point.
+
+**Good to know:**
+
+- **It saves by itself** as you draw. When correcting an existing file, the original is kept next to it as `.bak`.
+- The function returns at once with a `LabelSession`; `result()` waits until you press «Terminar» (finish) and returns
+  `output`, `class_property`, `objects` and `classes`.
+- The image is read in parts, so mosaics and large scenes work. If the file has no overviews (those written by FloRast
+  do not), the full view takes longer to appear the first time.
+- Nothing leaves your computer: the panel only listens on `127.0.0.1`.
+- **Anything you leave unmarked is learnt as background.** Labelling part of a large mosaic is not enough: clip the
+  image to the area you labelled completely.
+- To correct what `detect_trees` proposes, use `class_property="class"`.
 
 ---
 

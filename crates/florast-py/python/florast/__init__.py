@@ -44,6 +44,11 @@ Superresolución de Sentinel-2 con aprendizaje automático (a 10, 5 o 2,5 m)::
 Elija ``resolution=10``, ``5`` o ``2.5``. Con ``index``, la salida es el índice
 en alta resolución (5 m por defecto): ``index="ndvi"`` o ``index=["nbr", "ndmi"]``
 
+Etiquetar a mano en un panel del navegador, con polígonos o con cajas::
+
+    r = florast.label_segmentation("orto.tif", "copas.geojson", ["pino", "maleza"]).result()
+    r = florast.label_detection("orto.tif", "pinos.geojson", ["pino"]).result()
+
 Entrenar un modelo con sus imágenes y polígonos GeoJSON, y luego usarlo::
 
     t = florast.train_segmenter([("orto.tif", "copas.geojson")], "copas.safetensors")
@@ -102,6 +107,8 @@ from ._florast import (
     zonal_stats,
 )
 
+from .label import LabelSession, label_detection, label_segmentation
+
 __version__ = version()
 
 #: La misma función que :func:`detect_trees`, para detectores propios
@@ -140,6 +147,7 @@ __all__ = [
     "InternalError",
     "InvalidInputError",
     "Job",
+    "LabelSession",
     "NetworkError",
     "NotFoundError",
     "OutOfMemoryError",
@@ -148,6 +156,8 @@ __all__ = [
     "composite",
     "detect_objects",
     "detect_trees",
+    "label_detection",
+    "label_segmentation",
     "lidar_to_raster",
     "model_info",
     "mosaic",

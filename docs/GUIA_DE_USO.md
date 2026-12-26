@@ -532,6 +532,8 @@ cajas = det.result()           # [{'x0', 'y0', 'x1', 'y1', 'score', 'class'}, ..
 Entrena una U-Net con sus imágenes y sus polígonos, en CPU y sin PyTorch. El archivo que guarda sirve
 directamente para `florast.segment`. Necesita la versión 0.0.6 o posterior.
 
+**Para etiquetar sin salir de FloRast**, use `florast.label_segmentation` (ver 4.16).
+
 **Cómo etiquetar en QGIS:**
 
 1. Abra la imagen y cree una capa de polígonos en el **mismo sistema de coordenadas**, con un atributo de texto
@@ -619,6 +621,57 @@ florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos_detectados.g
   de 40 × 40 m y 5 épocas, en 60 fotos de vuelos que no vio, encontró 442 de 708 árboles; DeepForest sin ajustar, 183.
   Pero también marcó 1.745 cajas que no calzan con un árbol etiquetado (antes, 998). Suba `score_thresh` si prefiere
   menos cajas de más, aunque perderá algunos árboles. Tomó 3 horas en un servidor de GitHub, sin tarjeta gráfica.
+
+### 4.16 `florast.label_segmentation` y `florast.label_detection`: etiquetar a mano
+
+Abren un panel en el navegador para dibujar sobre la imagen las etiquetas con que se entrena: **polígonos** para
+segmentación y **cajas** para detección. Necesitan una versión posterior a la 0.0.6.
+
+```python
+r = florast.label_segmentation("orto.tif", "copas.geojson", ["pino", "maleza"]).result()
+florast.train_segmenter([("orto.tif", r["output"])], "copas.safetensors",
+                        class_property=r["class_property"]).result()
+
+r = florast.label_detection("orto.tif", "pinos.geojson", ["pino"]).result()
+florast.train_detector([("orto.tif", r["output"])], "pinos.safetensors", "model.safetensors",
+                       class_property=r["class_property"]).result()
+```
+
+Lo mismo desde la terminal, sin escribir código:
+
+```
+python -m florast label-segmentation orto.tif copas.geojson --classes pino,maleza
+python -m florast label-detection orto.tif pinos.geojson --classes pino
+```
+
+| Parámetro | Por defecto | Qué es |
+|---|---|---|
+| `raster` | obligatorio | GeoTIFF o COG, local o `http(s)://`, con código EPSG |
+| `output` | `<imagen>_etiquetas.geojson` | Dónde se guarda. Si ya existe, se abre para corregirlo |
+| `classes` | `"objeto"` | Nombres de las clases. En el panel se pueden agregar más |
+| `class_property` | `"clase"` | Atributo del GeoJSON que guarda la clase |
+| `bands` | `(1, 2, 3)` | Bandas que se ven como rojo, verde y azul, desde 1. En el panel se pueden cambiar |
+| `open_browser` | `True` | Con `False` no abre el navegador: la dirección queda en `.url` |
+
+**En el panel:**
+
+- **Polígono:** clic por clic, y doble clic o Enter para cerrar; o arrastre para dibujar a mano alzada.
+  **Caja:** arrastre de una esquina a la otra.
+- La rueda acerca y aleja; el botón derecho mueve la imagen. Teclas `1` a `9`: clase. `D`, `S` y `M`: dibujar,
+  seleccionar y mover. `Supr` borra, `Ctrl+Z` deshace.
+- Al seleccionar una forma se puede mover, cambiar de clase o corregir sus puntos.
+
+**Conviene saber:**
+
+- **Se guarda solo** a medida que dibuja. Si corrige un archivo que ya existía, el original queda al lado, con `.bak`.
+- La función vuelve de inmediato con un `LabelSession`; `result()` espera a que pulse «Terminar» y devuelve `output`,
+  `class_property`, `objects` y `classes`.
+- La imagen se lee por partes, así que sirven mosaicos y escenas grandes. Si el archivo no tiene *overviews* (los que
+  escribe FloRast no las tienen), la vista completa tarda más en aparecer la primera vez.
+- Nada sale de su equipo: el panel solo escucha en `127.0.0.1`.
+- **Todo lo que no marque se aprende como fondo.** De un mosaico grande no basta con etiquetar una parte: recorte la
+  imagen a la zona que etiquetó por completo.
+- Para corregir lo que propone `detect_trees`, use `class_property="class"`.
 
 ---
 

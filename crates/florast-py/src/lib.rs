@@ -14,6 +14,8 @@
 //! - Errores tipados: cada variante de `FloRastError` es una excepción de
 //!   Python (todas heredan de `florast.FloRastError`).
 
+mod view;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1802,6 +1804,7 @@ fn _florast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(super_resolve, m)?)?;
     m.add_class::<DetectJob>()?;
     m.add_class::<TrainJob>()?;
+    m.add_class::<view::RasterView>()?;
     m.add_function(wrap_pyfunction!(train_segmenter, m)?)?;
     m.add_function(wrap_pyfunction!(train_detector, m)?)?;
     m.add_function(wrap_pyfunction!(segment, m)?)?;

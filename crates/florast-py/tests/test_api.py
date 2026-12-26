@@ -271,6 +271,112 @@ class GeoIA(unittest.TestCase):
             json.dump({"type": "FeatureCollection", "crs": crs, "features": feats}, f)
         return tif, gj
 
+    def _panel(self, s, route, body=None, **headers):
+        """Pide algo al panel como lo haría el navegador: `(código, cuerpo)`."""
+        import urllib.error
+        import urllib.request
+
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(s.url + route, data, headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read()
+
+    def test_label_panel(self):
+        """Dibujar, guardar, volver a abrir y corregir, sin navegador."""
+        with tempfile.TemporaryDirectory() as d:
+            tif, _ = self._field(d, "foto", 0, bands=3)
+            out = os.path.join(d, "foto_etiquetas.geojson")
+            s = florast.label_detection(tif, classes=["pino", "maleza"], open_browser=False)
+            self.assertEqual((s.output, s.done), (out, False))
+            code, page = self._panel(s, "")
+            self.assertEqual(code, 200)
+            self.assertIn(b"<canvas", page)
+            st = json.loads(self._panel(s, "state")[1])
+            self.assertEqual((st["mode"], st["size"], st["classes"]),
+                             ("detection", [64, 64], ["pino", "maleza"]))
+            code, px = self._panel(s, "tile?z=0&x=0&y=0&b=1,2,3&r=0,255,0,255,0,255")
+            self.assertEqual((code, len(px)), (200, 256 * 256 * 4))
+            at = (10 * 256 + 10) * 4  # dentro de un cuadrado claro
+            self.assertTrue(180 <= px[at] <= 200 and px[at + 3] == 255)
+            self.assertEqual(px[70 * 4 + 3], 0)  # fuera de la imagen
+            # Sin la clave, o con otro nombre de equipo, no contesta.
+            good = s.url
+            s.url = good.rsplit("/", 2)[0] + "/otra/"
+            self.assertEqual(self._panel(s, "state")[0], 404)
+            s.url = good
+            self.assertEqual(self._panel(s, "state", Host="malo.example")[0], 404)
+
+            box = [[[[4, 12], [12, 12], [12, 4], [4, 4]]]]
+            body = {"client": st["client"], "rev": 2, "classes": ["pino"],
+                    "shapes": [{"cls": "pino", "src": None, "parts": box}]}
+            self.assertEqual(self._panel(s, "save", body)[0], 200)
+            # Un guardado anterior que llega tarde no pisa al nuevo.
+            self.assertEqual(self._panel(s, "save", {**body, "rev": 1, "shapes": []})[0], 200)
+            with open(out, encoding="utf-8") as f:
+                doc = json.load(f)
+            self.assertIn("32719", doc["crs"]["properties"]["name"])
+            self.assertEqual(doc["features"][0]["properties"], {"clase": "pino"})
+            self.assertEqual(doc["features"][0]["geometry"]["coordinates"][0][0],
+                             [300004.0, 5999988.0])
+            self.assertEqual(self._panel(s, "save", {**body, "client": 0})[0], 409)
+            bad = {**body, "rev": 3, "shapes": [{"cls": "", "src": None, "parts": box}]}
+            self.assertEqual(self._panel(s, "save", bad)[0], 500)
+            self.assertEqual(self._panel(s, "finish", {**body, "rev": 3})[0], 200)
+            self.assertEqual(s.result(), {"output": out, "class_property": "clase",
+                                          "objects": 1, "classes": {"pino": 1}})
+            self.assertFalse(os.path.exists(out + ".bak"))
+            # El motor lee lo que escribió el panel, píxel por píxel.
+            csv = os.path.join(d, "z.csv")
+            florast.zonal_stats(tif, out, csv).result()
+            self.assertEqual(florast.read_zonal_csv(csv)[0]["_count"], 64)
+
+    def test_label_panel_corrects_an_existing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            tif, gj = self._field(d, "foto", 0)
+            with open(gj, encoding="utf-8") as f:
+                before = json.load(f)
+            before["features"][0]["properties"]["nota"] = "mía"
+            before["features"].append({"type": "Feature", "properties": {"nota": "sin área"},
+                                       "geometry": None})
+            with open(gj, "w", encoding="utf-8") as f:
+                json.dump(before, f)
+            # Falta el atributo de clase: lo dice, y nombra los que hay.
+            with self.assertRaises(florast.InvalidInputError) as cm:
+                florast.label_segmentation(tif, gj, open_browser=False)
+            self.assertIn("tipo", str(cm.exception))
+            s = florast.label_segmentation(tif, gj, class_property="tipo", open_browser=False)
+            st = json.loads(self._panel(s, "state")[1])
+            n = len(st["shapes"])
+            self.assertEqual((n, st["classes"]), (len(before["features"]) - 1, ["claro"]))
+            st["shapes"][0]["cls"] = "otro"
+            body = {"client": st["client"], "rev": 1, "classes": ["claro", "otro"],
+                    "shapes": st["shapes"][:-1]}
+            self.assertEqual(self._panel(s, "finish", body)[0], 200)
+            self.assertEqual(s.result()["classes"], {"claro": n - 2, "otro": 1})
+            with open(gj, encoding="utf-8") as f:
+                after = json.load(f)
+            self.assertEqual(after["features"][0]["properties"], {"tipo": "otro", "nota": "mía"})
+            self.assertEqual(after["features"][1], before["features"][1])
+            self.assertIsNone(after["features"][-1]["geometry"])
+            with open(gj + ".bak", encoding="utf-8") as f:
+                self.assertEqual(json.load(f), before)
+
+    def test_label_panel_rejects_bad_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            tif, _ = self._field(d, "foto", 0)
+            for args, kw in [((os.path.join(d, "no", "x.geojson"),), {}),
+                             ((os.path.join(d, "x.shp"),), {}),
+                             ((None, ["a", "a"]), {}),
+                             ((), {"bands": (1, 2, 3)})]:
+                with self.assertRaises(florast.InvalidInputError):
+                    florast.label_segmentation(tif, *args, open_browser=False, **kw)
+            with self.assertRaises(florast.NotFoundError):
+                florast.label_segmentation(os.path.join(d, "no.tif"), open_browser=False)
+
     def test_train_then_segment(self):
         """Camino completo: entrenar con GeoTIFF y GeoJSON, mirar las métricas
         de prueba, segmentar con el modelo y seguir entrenándolo."""
