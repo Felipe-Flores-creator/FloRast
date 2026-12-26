@@ -409,6 +409,59 @@ class GeoIA(unittest.TestCase):
                                         **{**opts, "base": 8}).result()
             print(f"\n  entrenar y segmentar: IoU de prueba {r['test']['claro']['iou']:.3f}")
 
+    def test_classifier_then_segment(self):
+        """Random Forest de punta a punta: entrenar, medir, describir y aplicar."""
+        with tempfile.TemporaryDirectory() as d:
+            engine = florast.Engine(memory_mib=256)
+            images = [(*self._field(d, s, i, 3), s) for i, s in enumerate(["train", "val", "test"])]
+            model = os.path.join(d, "rf.safetensors")
+            opts = dict(class_property="tipo", trees=20, engine=engine)
+            job = florast.train_classifier(images, model, unlabeled="background",
+                                           indices=["exg", (2, 1)], texture_radius=[1], **opts)
+            r = job.result()
+            self.assertTrue(job.done)
+            self.assertEqual(job.progress()["fraction"], 1.0)
+            self.assertEqual(r["classes"], ["fondo", "claro"])
+            self.assertEqual((r["warnings"], r["block"]), ([], None))
+            self.assertGreater(r["val"]["claro"]["iou"], 0.9)
+            self.assertGreater(r["test"]["claro"]["iou"], 0.9)
+            self.assertEqual(sum(c["pixels"] for c in r["test"].values()), 64 * 64)
+            self.assertAlmostEqual(sum(r["importance"].values()), 1.0, places=6)
+            info = florast.model_info(model)
+            self.assertEqual((info["arch"], info["bands"]), ("random_forest", 3))
+            self.assertEqual(info["features"][:5], ["b1", "b2", "b3", "exg", "(b2-b1)/(b2+b1)"])
+            self.assertEqual(info["params"]["trees"], 20)
+            out = os.path.join(d, "clases.tif")
+            s = florast.segment(images[2][0], model, out, engine=engine).result()
+            self.assertEqual(s["arch"], "random_forest")
+            self.assertTrue(os.path.exists(out))
+            with self.assertRaises(florast.InvalidInputError):
+                florast.segment(images[2][0], model, out, tile=64, engine=engine).result()
+            # Con una sola clase y sin fondo no hay nada que distinguir.
+            with self.assertRaises(florast.InvalidInputError):
+                florast.train_classifier(images, model, **opts).result()
+            for bad in [dict(model="svn"), dict(unlabeled="x"), dict(indices=["ndvi"]),
+                        dict(indices=[(0, 1)])]:
+                with self.assertRaises(ValueError):
+                    florast.train_classifier(images, model, **bad)
+
+    def test_classifier_cancel(self):
+        with tempfile.TemporaryDirectory() as d:
+            engine = florast.Engine(memory_mib=256)
+            image = (*self._field(d, "a", 0), "train")
+            model = os.path.join(d, "rf.safetensors")
+            job = florast.train_classifier([image], model, unlabeled="background",
+                                           trees=1000000, engine=engine)
+            while job.progress()["stage"] != "entrenamiento" and not job.done:
+                time.sleep(0.01)
+            t = time.perf_counter()
+            job.cancel()
+            self.assertTrue(job.wait(10))
+            self.assertLess(time.perf_counter() - t, 1.0)
+            with self.assertRaises(florast.CancelledError):
+                job.result()
+            self.assertFalse(os.path.exists(model))
+
     def test_train_rejects_bad_input(self):
         with tempfile.TemporaryDirectory() as d:
             a, b = self._field(d, "a", 0), self._field(d, "b", 1)

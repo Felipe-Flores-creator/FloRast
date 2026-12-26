@@ -13,7 +13,9 @@ use std::path::Path;
 
 use florast_core::{FloRastError, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
+
+use crate::features::FeatureSet;
 
 /// Cabecera máxima que se acepta (bytes).
 const MAX_HEADER: u64 = 16 * 1024 * 1024;
@@ -22,8 +24,9 @@ const MAX_HEADER: u64 = 16 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelInfo {
     /// Arquitectura: `"unet"` (U-Net simple, usa `base` y `depth`),
-    /// `"resunet"` (U-Net con encoder ResNet, usa `resnet`) o `"retinanet"`
-    /// (detector de cajas, usa `min_size`).
+    /// `"resunet"` (U-Net con encoder ResNet, usa `resnet`), `"retinanet"`
+    /// (detector de cajas, usa `min_size`) o `"random_forest"` (usa
+    /// `classic`).
     pub arch: String,
     /// Versión del formato de metadatos (hoy 1).
     pub version: u32,
@@ -53,6 +56,19 @@ pub struct ModelInfo {
     /// Lado menor al que el detector lleva cada parche (`"retinanet"`).
     #[serde(default)]
     pub min_size: Option<usize>,
+    /// Lo propio de un modelo clásico.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classic: Option<ClassicInfo>,
+}
+
+/// Lo que necesita un modelo clásico además de lo común.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassicInfo {
+    /// Variables de cada píxel, en orden.
+    pub features: FeatureSet,
+    /// Parámetros con que se entrenó (informativos).
+    #[serde(default)]
+    pub params: Map<String, Value>,
 }
 
 fn invalid(path: &Path, msg: impl std::fmt::Display) -> FloRastError {
@@ -99,6 +115,10 @@ impl ModelInfo {
         match (self.arch.as_str(), self.resnet) {
             ("unet", _) => {}
             ("retinanet", _) => {}
+            ("random_forest", _) => match &self.classic {
+                Some(c) if c.features.bands() == self.in_channels => {}
+                _ => return Err("no describe las variables de sus bandas".into()),
+            },
             ("resunet", Some(18 | 34)) => {}
             ("resunet", r) => return Err(format!("encoder ResNet {r:?} no soportado (18 o 34)")),
             (a, _) => return Err(format!("arquitectura '{a}' no soportada")),

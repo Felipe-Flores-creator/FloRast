@@ -1232,3 +1232,30 @@ vecino compartido entre divisiones; memoria devuelta al terminar, al cancelar y 
 
 **No verificado:** lectura de archivos reales y memoria real. Las pruebas usan rásteres en memoria; con COG se
 probará en la Fase 2, de punta a punta.
+
+### Fase 2: Random Forest (2026-12-26)
+
+- `forest.rs`: entrenamiento y predicción, sin dependencias. `classify.rs`: `PixelClassification`, la fuente de bloques
+  que aplica cualquier `PixelModel`. `fit_classifier.rs` (feature `classic`): de rásteres y GeoJSON a un modelo medido.
+- `ModelInfo.classic` lleva las variables y los parámetros. `prepare_segment` ahora compila sin `nn`: aplica modelos
+  clásicos y, si le dan una red, dice que esa compilación no la trae.
+- Python: `train_classifier`; `segment` y `model_info` aceptan el modelo que deja.
+
+**Cambios respecto del diseño aprobado:**
+
+- `block` por defecto no es 512, sino un décimo de la imagen más chica, entre 16 y 512 (y siempre mayor que `2r`):
+  con 512, una imagen de 1 000 px tendría 4 bloques y casi nunca alcanzaría para dividir.
+- `samples` trae los píxeles usados y disponibles de entrenamiento de cada clase; los de validación y prueba son el
+  `pixels` de sus métricas.
+- El exceso de verde se pide con `indices=["exg"]` y usa las bandas 1, 2 y 3 como rojo, verde y azul.
+
+**Pruebas en el PC (sintéticas; compilación sin optimizar):**
+
+- 47 unitarias y 4 de punta a punta (COG y GeoJSON → modelo → COG): mismo archivo con 1 y con 4 hilos, memoria
+  devuelta, sin dato, probabilidades que suman 1 y coinciden con la clase, archivos cortados o alterados.
+- Contra scikit-learn 1.9.1 (la CI fija 1.10.0): un bosque de scikit-learn aplicado en FloRast no cambió ninguna
+  clase en 4 000 píxeles. Entrenando con los mismos datos, exactitud media de 5 semillas: 0,8977 FloRast y 0,8984
+  scikit-learn.
+
+**No verificado:** las pruebas de Python nuevas (corren en la CI), el tiempo por píxel en un ortomosaico, y datos reales
+(Fase 4).

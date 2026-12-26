@@ -130,6 +130,7 @@ fn info(classes: Vec<String>, tile: usize, min_size: usize, pixel_size: Option<f
         pixel_size,
         tile: Some(tile),
         min_size: Some(min_size),
+        classic: None,
     }
 }
 

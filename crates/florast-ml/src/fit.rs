@@ -432,6 +432,7 @@ pub fn fit_segmenter(
         pixel_size: sources.first().and_then(|(s, _)| pixel_metres(s.as_ref())),
         tile: Some(o.chip),
         min_size: None,
+        classic: None,
     };
     let samples = |items| {
         ChipSamples::new(

@@ -5,13 +5,20 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use florast_core::{FloRastError, MapJob, Prepare, Reservation, Result};
+use florast_core::{BlockSource, FloRastError, MapJob, Prepare, Reservation, Result};
 use florast_io::{CogOptions, CogSource, CogWriter, StoreOptions};
+#[cfg(feature = "nn")]
 use ndarray::{Array3, ArrayView3};
 
+use crate::classify::PixelClassification;
+use crate::fit_classifier::{RANDOM_FOREST, load_forest};
 use crate::modelfile::ModelInfo;
-use crate::segment::{SegmentOptions, SegmentOutput, Segmentation, Segmenter};
+#[cfg(feature = "nn")]
 use crate::resunet::{ResUNetConfig, ResUNetModel};
+use crate::segment::SegmentOutput;
+#[cfg(feature = "nn")]
+use crate::segment::{SegmentOptions, Segmentation, Segmenter};
+#[cfg(feature = "nn")]
 use crate::unet::{UNetConfig, UNetModel};
 
 /// Pedido de segmentación.
@@ -23,9 +30,10 @@ pub struct SegmentRequest {
     pub model: PathBuf,
     /// COG de salida.
     pub output: PathBuf,
-    /// Lado de la tesela; por defecto el del modelo o 256.
+    /// Lado de la tesela; por defecto el del modelo o 256. Un modelo que
+    /// clasifica píxeles no usa teselas: indicarla es un error.
     pub tile: Option<usize>,
-    /// Solape; por defecto 1/8 de la tesela.
+    /// Solape; por defecto 1/8 de la tesela. Igual que `tile`.
     pub overlap: Option<usize>,
     /// `true` = una banda de probabilidad por clase; `false` = la clase.
     pub probabilities: bool,
@@ -34,11 +42,13 @@ pub struct SegmentRequest {
 }
 
 /// Modelo con su memoria reservada mientras dure el trabajo.
+#[cfg(feature = "nn")]
 struct Reserved {
     model: Box<dyn Segmenter>,
     _memory: Reservation,
 }
 
+#[cfg(feature = "nn")]
 impl Segmenter for Reserved {
     fn bands(&self) -> usize {
         self.model.bands()
@@ -65,6 +75,7 @@ fn same_file(a: &Path, b: &str) -> bool {
 }
 
 /// Carga el modelo de `path` según la arquitectura de sus metadatos.
+#[cfg(feature = "nn")]
 pub fn load_model(info: &ModelInfo, path: &Path) -> Result<Box<dyn Segmenter>> {
     let classes = info.classes.len();
     Ok(match (info.arch.as_str(), info.resnet) {
@@ -93,6 +104,86 @@ pub fn load_model(info: &ModelInfo, path: &Path) -> Result<Box<dyn Segmenter>> {
     })
 }
 
+fn open(req: &SegmentRequest, p: &mut Prepare<'_>) -> Result<Arc<CogSource>> {
+    p.stage("apertura de archivos");
+    let url = req.input.clone();
+    p.block_on(async move { CogSource::open(&url, &StoreOptions::default()).await })
+        .map(Arc::new)
+}
+
+/// Clasificación píxel a píxel (modelos clásicos).
+fn pixels(
+    req: &SegmentRequest,
+    info: &ModelInfo,
+    output: SegmentOutput,
+    memory: Reservation,
+    p: &mut Prepare<'_>,
+) -> Result<Arc<dyn BlockSource>> {
+    if req.tile.is_some() || req.overlap.is_some() {
+        return Err(FloRastError::InvalidInput(format!(
+            "`tile` y `overlap` no se usan con un modelo '{}': clasifica cada píxel por separado",
+            info.arch
+        )));
+    }
+    let model = Arc::new(load_forest(info, &req.model)?);
+    let features = info
+        .classic
+        .as_ref()
+        .map(|c| c.features.clone())
+        .ok_or_else(|| FloRastError::internal("modelo clásico sin variables"))?;
+    let src = open(req, p)?;
+    Ok(Arc::new(PixelClassification::new(
+        src,
+        model,
+        features,
+        output,
+        Some(memory),
+    )?))
+}
+
+/// Segmentación por teselas (redes neuronales).
+#[cfg(feature = "nn")]
+fn tiles(
+    req: &SegmentRequest,
+    info: &ModelInfo,
+    output: SegmentOutput,
+    memory: Reservation,
+    p: &mut Prepare<'_>,
+) -> Result<Arc<dyn BlockSource>> {
+    let model = load_model(info, &req.model)?;
+    let src = open(req, p)?;
+    let tile = req.tile.or(info.tile).unwrap_or(256);
+    let overlap = req.overlap.unwrap_or((tile / 8) & !1);
+    Ok(Arc::new(Segmentation::new(
+        src,
+        Arc::new(Reserved {
+            model,
+            _memory: memory,
+        }),
+        SegmentOptions {
+            tile,
+            overlap,
+            mean: info.mean.clone(),
+            std: info.std.clone(),
+            output,
+        },
+    )?))
+}
+
+#[cfg(not(feature = "nn"))]
+fn tiles(
+    _: &SegmentRequest,
+    info: &ModelInfo,
+    _: SegmentOutput,
+    _: Reservation,
+    _: &mut Prepare<'_>,
+) -> Result<Arc<dyn BlockSource>> {
+    Err(FloRastError::InvalidInput(format!(
+        "esta versión de FloRast se compiló sin redes neuronales: no puede usar un modelo '{}'",
+        info.arch
+    )))
+}
+
 /// Arma el trabajo (se llama dentro de `Engine::spawn_prepared`).
 pub fn prepare(req: &SegmentRequest, p: &mut Prepare<'_>) -> Result<MapJob> {
     if same_file(&req.output, &req.input) {
@@ -114,36 +205,21 @@ pub fn prepare(req: &SegmentRequest, p: &mut Prepare<'_>) -> Result<MapJob> {
                 needed: 2 * weights,
                 context: "los pesos del modelo: aumente el límite de memoria".into(),
             })?;
-    let model = load_model(&info, &req.model)?;
-
-    p.stage("apertura de archivos");
-    let url = req.input.clone();
-    let src = p.block_on(async move { CogSource::open(&url, &StoreOptions::default()).await })?;
-    let tile = req.tile.or(info.tile).unwrap_or(256);
-    let overlap = req.overlap.unwrap_or((tile / 8) & !1);
-    let seg = Segmentation::new(
-        Arc::new(src),
-        Arc::new(Reserved {
-            model,
-            _memory: memory,
-        }),
-        SegmentOptions {
-            tile,
-            overlap,
-            mean: info.mean.clone(),
-            std: info.std.clone(),
-            output: if req.probabilities {
-                SegmentOutput::Probabilities
-            } else {
-                SegmentOutput::Classes
-            },
-        },
-    )?;
+    let output = if req.probabilities {
+        SegmentOutput::Probabilities
+    } else {
+        SegmentOutput::Classes
+    };
+    let source = if info.arch == RANDOM_FOREST {
+        pixels(req, &info, output, memory, p)?
+    } else {
+        tiles(req, &info, output, memory, p)?
+    };
     p.stage("planificación");
     let sink = CogWriter::create(
         &req.output,
-        florast_core::BlockSource::spec(&seg).clone(),
+        source.spec().clone(),
         req.cog,
     )?;
-    MapJob::copy(Arc::new(seg), Box::new(sink))
+    MapJob::copy(source, Box::new(sink))
 }

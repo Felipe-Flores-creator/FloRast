@@ -2770,6 +2770,7 @@ dependencies = [
  "futures",
  "ndarray 0.17.2",
  "proptest",
+ "safetensors 0.8.0",
  "serde",
  "serde_json",
  "sysinfo 0.40.5",

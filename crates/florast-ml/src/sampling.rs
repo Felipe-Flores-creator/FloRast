@@ -95,6 +95,20 @@ pub struct SampleSet {
     _memory: Reservation,
 }
 
+impl SampleSet {
+    /// Muestra ya armada, para probar los modelos sin rásteres.
+    pub fn from_parts(x: Array2<f32>, y: Vec<u8>, memory: Reservation) -> Self {
+        Self {
+            x,
+            y,
+            at: Vec::new(),
+            counts: Vec::new(),
+            available: Vec::new(),
+            _memory: memory,
+        }
+    }
+}
+
 /// Lugar de un píxel en la muestra de su clase. Ordena por prioridad (menor
 /// es mejor); el lugar en la imagen desempata.
 #[derive(Debug, Clone, Copy)]
@@ -356,7 +370,7 @@ pub async fn sample_pixels(
     o: &SampleOptions,
     ctx: &SourceCtx<'_>,
     cancel: &CancelToken,
-    progress: &(dyn Fn(usize, usize) + Sync),
+    progress: &dyn Fn(usize, usize),
 ) -> Result<SampleSet> {
     if o.per_class == 0 {
         return Err(invalid("`samples_per_class` debe ser mayor que 0".into()));

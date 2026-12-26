@@ -59,6 +59,13 @@ Segmentación con un modelo propio (U-Net entrenada con FloRast o con PyTorch)::
     print(florast.model_info("copas.safetensors"))
     job = florast.segment("orto.tif", "copas.safetensors", "copas_clases.tif")
 
+O clasificar píxel a píxel con Random Forest, con unas pocas muestras de cada clase::
+
+    t = florast.train_classifier([("s2.tif", "muestras.geojson")], "suelo.safetensors",
+                                 class_property="clase", indices=[(4, 3)])
+    r = t.result()                # r["test"], r["importance"], r["warnings"]
+    florast.segment("s2.tif", "suelo.safetensors", "suelo.tif").result()
+
 Detección de árboles con los pesos de DeepForest, sin PyTorch::
 
     det = florast.detect_trees("orto.tif", "deepforest.safetensors", "arboles.geojson")
@@ -101,6 +108,7 @@ from ._florast import (
     mosaic,
     segment,
     super_resolve,
+    train_classifier,
     train_detector,
     train_segmenter,
     version,
@@ -164,6 +172,7 @@ __all__ = [
     "read_zonal_csv",
     "segment",
     "super_resolve",
+    "train_classifier",
     "train_detector",
     "train_segmenter",
     "version",

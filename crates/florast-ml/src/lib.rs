@@ -43,6 +43,8 @@
 //!   las mismas al entrenar y al aplicar.
 //! - [`sample_pixels`]: muestra de píxeles etiquetados, repartida entre
 //!   polígonos, con memoria fija y sin fuga entre divisiones.
+//! - [`Forest`]: Random Forest; [`PixelClassification`] lo aplica por bloques.
+//! - `fit_classifier` (feature `classic`): de rásteres y GeoJSON a un modelo.
 //! - `images` (feature `classic`): abrir imágenes y etiquetas.
 
 #![warn(missing_docs)]
@@ -52,16 +54,18 @@ pub mod chip;
 pub mod dataset;
 pub mod detect;
 pub mod features;
+pub mod classify;
+#[cfg(feature = "classic")]
+pub mod fit_classifier;
+pub mod forest;
 #[cfg(feature = "nn")]
 pub mod fit;
 #[cfg(feature = "nn")]
 pub mod fit_detector;
 pub mod grid;
 #[cfg(feature = "classic")]
-// Sin `nn` todavía no hay quien use todo el módulo (Fase 2).
-#[cfg_attr(not(feature = "nn"), allow(dead_code))]
 pub mod images;
-#[cfg(feature = "nn")]
+#[cfg(feature = "classic")]
 pub mod job;
 pub mod labels;
 pub mod metrics;
@@ -95,12 +99,21 @@ pub use fit_detector::{
 };
 #[cfg(feature = "nn")]
 pub use fit::{Arch, FitOptions, FitProgress, FitReport, fit_segmenter};
+pub use classify::{PixelClassification, PixelModel};
+#[cfg(feature = "classic")]
+pub use fit_classifier::{
+    ClassifierOptions, ClassifierReport, FitResources, RANDOM_FOREST, fit_classifier, load_forest,
+    save_forest,
+};
+pub use forest::{Forest, ForestOptions};
 pub use features::{Feature, FeatureSet, Missing};
 pub use grid::ChipGrid;
 #[cfg(feature = "classic")]
 pub use images::FitImage;
 #[cfg(feature = "nn")]
-pub use job::{SegmentRequest, load_model, prepare as prepare_segment};
+pub use job::load_model;
+#[cfg(feature = "classic")]
+pub use job::{SegmentRequest, prepare as prepare_segment};
 #[cfg(feature = "nn")]
 pub use model::{SegModel, SegNet};
 #[cfg(feature = "nn")]
@@ -109,7 +122,7 @@ pub use retinanet::RetinaNetModel;
 pub use resunet::{ResUNetConfig, ResUNetModel};
 pub use labels::{BoxLabel, Labels, class_values};
 pub use metrics::{ClassMetrics, Confusion};
-pub use modelfile::ModelInfo;
+pub use modelfile::{ClassicInfo, ModelInfo};
 pub use sampling::{
     PixelData, PixelImage, PixelSplit, SampleOptions, SampleSet, Unlabeled, sample_pixels,
 };

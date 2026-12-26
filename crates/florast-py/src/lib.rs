@@ -276,7 +276,7 @@ enum JobReport {
     Mosaic(Arc<Mutex<MosaicReport>>),
     Lidar(Arc<Mutex<LidarReport>>),
     SuperRes(Arc<Mutex<florast_sr::Report>>),
-    Segment(florast_ml::ModelInfo),
+    Segment(Box<florast_ml::ModelInfo>),
 }
 
 fn poisoned<T>(_: T) -> PyErr {
@@ -1045,6 +1045,18 @@ fn model_info<'py>(py: Python<'py>, model: PathBuf) -> PyResult<Bound<'py, PyDic
         d.set_item("pixel_size", i.pixel_size)?;
         d.set_item("tile", i.tile)?;
         d.set_item("resnet", i.resnet)?;
+        if let Some(c) = &i.classic {
+            let names: Vec<String> = c.features.list().iter().map(|f| f.name()).collect();
+            d.set_item("features", PyList::new(py, names)?)?;
+            let params = PyDict::new(py);
+            for (k, v) in &c.params {
+                params.set_item(k, v.as_f64().filter(|_| !v.is_u64()))?;
+                if let Some(n) = v.as_u64() {
+                    params.set_item(k, n)?;
+                }
+            }
+            d.set_item("params", params)?;
+        }
         Ok(d)
     })
 }
@@ -1090,7 +1102,7 @@ fn segment(
             engine,
             on_progress,
             Box::new(move |p| florast_ml::prepare_segment(&req, p)),
-            JobReport::Segment(info),
+            JobReport::Segment(Box::new(info)),
         )
     })
 }
@@ -1399,6 +1411,37 @@ enum Epoch {
 enum Trained {
     Segment(florast_ml::FitReport),
     Detect(florast_ml::DetectorReport),
+    Classify(florast_ml::ClassifierReport),
+}
+
+/// Resultado de `train_classifier`.
+fn classifier_dict<'py>(
+    py: Python<'py>,
+    r: &florast_ml::ClassifierReport,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let names = &r.info.classes;
+    d.set_item("classes", PyList::new(py, names)?)?;
+    let samples = PyDict::new(py);
+    for ((k, used), all) in names.iter().zip(&r.samples).zip(&r.available) {
+        let one = PyDict::new(py);
+        one.set_item("used", used)?;
+        one.set_item("available", all)?;
+        samples.set_item(k, one)?;
+    }
+    d.set_item("samples", samples)?;
+    d.set_item("block", r.block)?;
+    let importance = PyDict::new(py);
+    for (k, v) in &r.importance {
+        importance.set_item(k, v)?;
+    }
+    d.set_item("importance", importance)?;
+    for (k, m) in [("val", &r.val), ("test", &r.test)] {
+        let m = m.as_ref().map(|m| class_metrics(py, names, m)).transpose()?;
+        d.set_item(k, m)?;
+    }
+    d.set_item("warnings", PyList::new(py, &r.warnings)?)?;
+    Ok(d)
 }
 
 fn detect_metrics<'py>(
@@ -1512,12 +1555,14 @@ impl TrainJob {
     /// `epochs`, `chips` (`train`, `val`, `test`) y `test`: las métricas de
     /// cada clase en los chips de prueba, o `None` si no hay. El de un
     /// detector trae además `test_before`: lo mismo para el modelo de partida.
+    /// El de `train_classifier` no tiene épocas; ver esa función.
     fn result<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         guard(|| {
             self.task.result(py, |r| {
                 let d = PyDict::new(py);
                 let r = match r {
                     Trained::Segment(r) => r,
+                    Trained::Classify(r) => return classifier_dict(py, r),
                     Trained::Detect(r) => {
                         d.set_item("classes", PyList::new(py, &r.info.classes)?)?;
                         d.set_item("epoch", r.epoch)?;
@@ -1690,12 +1735,10 @@ fn spawn_training(
     + Send
     + 'static,
 ) -> PyResult<TrainJob> {
-    let state = Arc::new(Mutex::new(TrainState::default()));
-    let (st, eng) = (Arc::clone(&state), Arc::clone(&engine));
-    let task = Background::spawn("florast-train", move |cancel| {
-        fit(&eng, cancel, &|p| {
+    spawn_with_state(engine, move |eng, cancel, state| {
+        fit(eng, cancel, &|p| {
             use florast_ml::FitProgress as P;
-            let Ok(mut s) = st.lock() else { return };
+            let Ok(mut s) = state.lock() else { return };
             match p {
                 P::Stage(n) => s.stage = n,
                 P::Chips(d, t) => (s.done, s.total) = (d, t),
@@ -1703,11 +1746,157 @@ fn spawn_training(
                 P::DetectorEpoch(e) => s.epochs.push(Epoch::Detect(e.clone())),
             }
         })
-    })?;
+    })
+}
+
+/// Lanza `fit` en su hilo; `fit` anota su avance en el estado.
+fn spawn_with_state(
+    engine: Arc<CoreEngine>,
+    fit: impl FnOnce(&CoreEngine, &CancelToken, &Mutex<TrainState>) -> Result<Trained, FloRastError>
+    + Send
+    + 'static,
+) -> PyResult<TrainJob> {
+    let state = Arc::new(Mutex::new(TrainState::default()));
+    let (st, eng) = (Arc::clone(&state), Arc::clone(&engine));
+    let task = Background::spawn("florast-train", move |cancel| fit(&eng, cancel, &st))?;
     Ok(TrainJob {
         state,
         task,
         _engine: engine,
+    })
+}
+
+/// Un índice de `train_classifier`: un par de bandas o `"exg"`.
+#[derive(FromPyObject)]
+enum PixelIndex {
+    Pair(usize, usize),
+    Name(String),
+}
+
+impl PixelIndex {
+    fn parse(self) -> PyResult<florast_ml::Feature> {
+        match self {
+            PixelIndex::Name(n) if n == "exg" => Ok(florast_ml::Feature::ExcessGreen {
+                red: 0,
+                green: 1,
+                blue: 2,
+            }),
+            PixelIndex::Name(n) => Err(PyValueError::new_err(format!(
+                "índice desconocido '{n}': use un par de bandas, como (4, 3), o \"exg\""
+            ))),
+            PixelIndex::Pair(a, b) => match (a.checked_sub(1), b.checked_sub(1)) {
+                (Some(a), Some(b)) => Ok(florast_ml::Feature::Index { a, b }),
+                _ => Err(PyValueError::new_err("las bandas se cuentan desde 1")),
+            },
+        }
+    }
+}
+
+/// Entrena un clasificador de píxeles (Random Forest) con sus propias
+/// imágenes y polígonos GeoJSON, y lo guarda en `output` (`.safetensors`),
+/// listo para `segment`. Vuelve de inmediato con un `TrainJob`.
+///
+/// `images` y `class_property` son como en `train_segmenter`. Con
+/// `unlabeled="ignore"` lo que ningún polígono cubre no se usa: bastan unas
+/// muestras de cada clase. Con `"background"` es la clase `"fondo"`, y hay
+/// que etiquetar zonas completas.
+///
+/// Cada píxel se describe con sus bandas y, si se piden, con `indices`
+/// (`(4, 3)` = `(b4 − b3) / (b4 + b3)`, bandas desde 1; `"exg"` = exceso de
+/// verde con las bandas 1, 2 y 3 en rojo, verde y azul) y con la media y la
+/// desviación en un cuadrado de cada radio de `texture_radius`.
+///
+/// `result()` trae `classes`, `samples` (píxeles usados y disponibles de cada
+/// clase), `importance` de cada variable, `val` y `test` (métricas por
+/// clase en todos los píxeles etiquetados), `block` y `warnings`.
+/// `progress()["fraction"]` es el avance de la etapa en curso.
+#[pyfunction]
+#[pyo3(signature = (
+    images, output, *, model="random_forest", class_property=None, unlabeled="ignore",
+    indices=None, texture_radius=None, samples_per_class=5000, class_weights=None,
+    trees=100, max_depth=None, min_leaf=1, block=None, val_fraction=0.0, test_fraction=0.2,
+    seed=0, engine=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn train_classifier(
+    py: Python<'_>,
+    images: Vec<TrainImage>,
+    output: PathBuf,
+    model: &str,
+    class_property: Option<String>,
+    unlabeled: &str,
+    indices: Option<Vec<PixelIndex>>,
+    texture_radius: Option<Vec<usize>>,
+    samples_per_class: usize,
+    class_weights: Option<Vec<f32>>,
+    trees: usize,
+    max_depth: Option<usize>,
+    min_leaf: usize,
+    block: Option<usize>,
+    val_fraction: f64,
+    test_fraction: f64,
+    seed: u64,
+    engine: Option<&Bound<'_, Engine>>,
+) -> PyResult<TrainJob> {
+    guard(|| {
+        if model != florast_ml::RANDOM_FOREST {
+            return Err(PyValueError::new_err(format!(
+                "modelo desconocido '{model}': use \"random_forest\""
+            )));
+        }
+        let unlabeled = match unlabeled {
+            "ignore" => florast_ml::Unlabeled::Ignore,
+            "background" => florast_ml::Unlabeled::Background,
+            u => {
+                return Err(PyValueError::new_err(format!(
+                    "unlabeled='{u}': use \"ignore\" o \"background\""
+                )));
+            }
+        };
+        let images = images
+            .into_iter()
+            .map(TrainImage::parse)
+            .collect::<PyResult<Vec<_>>>()?;
+        let opts = florast_ml::ClassifierOptions {
+            forest: florast_ml::ForestOptions {
+                trees,
+                max_depth,
+                min_leaf,
+                class_weights,
+                seed,
+            },
+            class_property,
+            unlabeled,
+            extra: indices
+                .unwrap_or_default()
+                .into_iter()
+                .map(PixelIndex::parse)
+                .collect::<PyResult<Vec<_>>>()?,
+            radii: texture_radius.unwrap_or_default(),
+            samples_per_class,
+            block,
+            val_fraction,
+            test_fraction,
+        };
+        let engine = match engine {
+            Some(e) => Arc::clone(&e.get().inner),
+            None => default_engine(py)?,
+        };
+        spawn_with_state(engine, move |eng, cancel, state| {
+            let r = florast_ml::FitResources {
+                io: eng.io_handle(),
+                compute: eng.compute(),
+                threads: eng.compute_threads(),
+                budget: eng.memory_budget(),
+                cancel,
+            };
+            florast_ml::fit_classifier(&images, &output, &opts, &r, &|stage, done, total| {
+                if let Ok(mut s) = state.lock() {
+                    (s.stage, s.done, s.total) = (stage, done, total);
+                }
+            })
+            .map(Trained::Classify)
+        })
     })
 }
 
@@ -1807,6 +1996,7 @@ fn _florast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<view::RasterView>()?;
     m.add_function(wrap_pyfunction!(train_segmenter, m)?)?;
     m.add_function(wrap_pyfunction!(train_detector, m)?)?;
+    m.add_function(wrap_pyfunction!(train_classifier, m)?)?;
     m.add_function(wrap_pyfunction!(segment, m)?)?;
     m.add_function(wrap_pyfunction!(detect_trees, m)?)?;
     m.add_function(wrap_pyfunction!(model_info, m)?)?;

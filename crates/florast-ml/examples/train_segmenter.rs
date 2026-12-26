@@ -424,6 +424,7 @@ fn main() -> R<()> {
         pixel_size: Some(0.1),
         tile: Some(cfg.chip),
         min_size: None,
+        classic: None,
     };
     let pretrained = cfg.pretrained.as_ref().map(|p| at(p));
     let rss = RssPeak::start();
