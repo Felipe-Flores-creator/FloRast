@@ -6,8 +6,8 @@ This guide explains how to use FloRast as a **Python library**: from a script, t
 or a notebook (Jupyter, VS Code), without QGIS. It covers **every command** in the library, with
 its options, and ready-to-copy recipes.
 
-FloRast version: 0.0.6. All examples in this guide were tested with the package installed with
-`pip` in a clean environment. Mosaic, LiDAR and striped GeoTIFFs need version 0.0.3 or later.
+FloRast version: 0.0.7. Before each version is published, the installed package is tested on a
+clean Windows. Mosaic, LiDAR and striped GeoTIFFs need version 0.0.3 or later.
 
 ---
 
@@ -40,7 +40,7 @@ start of the line) and the third installs FloRast. To check that it is installed
 python -c "import florast; print(florast.__version__)"
 ```
 
-It should print the version number, for example `0.0.6`.
+It should print the version number, for example `0.0.7`.
 
 Other useful commands:
 
@@ -627,7 +627,7 @@ florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines_found.geoj
 ### 4.16 `florast.label_segmentation` and `florast.label_detection`: label by hand
 
 They open a panel in the browser to draw the training labels on the image: **polygons** for segmentation and
-**boxes** for detection. The panel's text is in Spanish. They need a version later than 0.0.6.
+**boxes** for detection. The panel's text is in Spanish. They need version 0.0.7 or later.
 
 ```python
 r = florast.label_segmentation("ortho.tif", "crowns.geojson", ["pine", "weed"]).result()
@@ -678,7 +678,7 @@ python -m florast label-detection ortho.tif pines.geojson --classes pine
 ### 4.17 `florast.train_classifier`: Random Forest and SVM
 
 Classifies each pixel from **a few samples of each class**, without a neural network. It trains in seconds or a few
-minutes, and the model is applied with the same `florast.segment` (4.12). It needs a version later than 0.0.6.
+minutes, and the model is applied with the same `florast.segment` (4.12). It needs version 0.0.7 or later.
 
 ```python
 t = florast.train_classifier([("sentinel2.tif", "samples.geojson")], "landcover.safetensors",

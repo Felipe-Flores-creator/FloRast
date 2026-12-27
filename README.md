@@ -16,7 +16,7 @@ super-resolution and GeoAI**: tree detection, image segmentation and training of
 > **How is it different from GDAL? When should you use one or the other?** See
 > [docs/en/FLORAST_AND_GDAL.md](docs/en/FLORAST_AND_GDAL.md).
 
-Status: **0.0.6, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
+Status: **0.0.7, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
 `pip install florast` (64-bit Windows).
 
 ## Open project, continuously updated
@@ -39,6 +39,8 @@ Status: **0.0.6, under development**. Tested on Windows 11 with QGIS 4.4. Python
 | Sentinel-2 enhanced to 10, 5 or 2.5 m | `florast.super_resolve` |
 | To detect or count trees in aerial photos | `florast.detect_trees` |
 | To classify pixels with your own model (crowns, burned area, crops) | `florast.train_segmenter` and `florast.segment` |
+| To classify land cover from a few samples of each class (Random Forest or SVM) | `florast.train_classifier` and `florast.segment` |
+| To draw labels on an image, in the browser | `florast.label_segmentation` and `florast.label_detection` |
 | To detect your own objects in aerial photos | `florast.train_detector` and `florast.detect_objects` |
 
 ## Using it from Python
@@ -122,7 +124,7 @@ original pixel is preserved.
 The whole workflow inside FloRast, in Rust and on the CPU: **no PyTorch, no GDAL and no graphics card**.
 
 ```python
-# 1. Label by hand in a browser panel (from the next version): polygons (label_segmentation) or boxes (label_detection).
+# 1. Label by hand in a browser panel: polygons (label_segmentation) or boxes (label_detection).
 florast.label_segmentation("ortho.tif", "crowns.geojson", ["crown"]).result()
 #    Or let FloRast propose the crowns, to correct them in that panel (class_property="class") or in QGIS.
 florast.detect_trees("ortho.tif", "deepforest.safetensors", "crowns.geojson", shape="ellipse").result()
@@ -135,6 +137,11 @@ florast.segment("other_ortho.tif", "crowns.safetensors", "crown_classes.tif").re
 florast.train_detector([("ortho.tif", "pines.geojson")], "pines.safetensors",
                        "deepforest.safetensors").result()
 florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines.geojson").result()
+
+# 4. Or classify pixels with Random Forest or SVM: a few samples of each class are enough, and it trains in minutes or less.
+florast.train_classifier([("sentinel2.tif", "samples.geojson")], "landcover.safetensors",
+                         class_property="class").result()
+florast.segment("sentinel2.tif", "landcover.safetensors", "landcover.tif").result()
 ```
 
 ![Burned area in Penco and Concepción, Chile, segmented with FloRast](https://raw.githubusercontent.com/Felipe-Flores-creator/FloRast_pruebas/main/resultados/area_quemada_penco/2_penco_lirquen.png)
@@ -145,9 +152,9 @@ here to Sentinel-2. IoU of 0.66 against the Copernicus map; a dNBR threshold giv
 Adapting the detector with 160 photos raised the trees found from 26 % to 62 % on 60 photos from flights it never saw,
 but 8 out of 10 boxes did not match a labelled tree (default threshold): review them, or raise `score_thresh`.
 
-**Coming in the next version** (already in this repository, not yet on PyPI): the labelling panel (`label_segmentation`,
-`label_detection`) and `florast.train_classifier`, which classifies pixels with Random Forest or SVM from a few samples per
-class. With 0.0.6, draw the polygons in QGIS and save them as GeoJSON.
+Random Forest and SVM do not always win: on real data, the linear SVM beat the network on tree crowns (IoU of 0.50 against
+0.45), but on the fire both lost to a dNBR threshold (0.61 at best, against 0.65). See
+[test 10](https://github.com/Felipe-Flores-creator/FloRast_pruebas/tree/main/pruebas/10_modelos_clasicos) (in Spanish).
 
 The DeepForest weights (MIT license, about 130 MB) are downloaded separately: see the
 [user guide](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md). Training on a CPU is

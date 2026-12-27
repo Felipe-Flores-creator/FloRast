@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "Si usa FloRast, cítelo así. / If you use FloRast, please cite it as below."
 title: "FloRast"
-version: 0.0.6
+version: 0.0.7
 abstract: "Motor ráster y GeoIA en Rust para Python: imágenes satelitales y de dron con memoria acotada, sin GDAL ni PyTorch. / Raster engine and GeoAI in Rust for Python: satellite and drone imagery with bounded memory, without GDAL or PyTorch."
 keywords:
   - raster

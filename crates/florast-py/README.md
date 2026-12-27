@@ -13,7 +13,7 @@ dentro de un límite de memoria fijo y con cancelación en milisegundos. No nece
 También hace **estadísticas zonales, mosaicos de ortofotos de dron, LiDAR (LAS/LAZ) a DSM y DTM,
 superresolución de Sentinel-2 y GeoIA**: detección de árboles, segmentación y entrenamiento de modelos propios.
 
-Estado: **0.0.6, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
+Estado: **0.0.7, en desarrollo (alfa)**. Wheel para **Windows de 64 bits**, Python ≥ 3.10.
 
 ## Instalación
 
@@ -41,6 +41,8 @@ pip install florast
 | Mejorar Sentinel-2 a 10, 5 o 2,5 m | `florast.super_resolve` |
 | Detectar o contar árboles en fotos aéreas | `florast.detect_trees` |
 | Clasificar píxeles con un modelo propio (copas, área quemada, cultivos) | `florast.train_segmenter` y `florast.segment` |
+| Clasificar coberturas con unas pocas muestras de cada clase (Random Forest o SVM) | `florast.train_classifier` y `florast.segment` |
+| Dibujar etiquetas sobre una imagen, en el navegador | `florast.label_segmentation` y `florast.label_detection` |
 | Detectar sus propios objetos en fotos aéreas | `florast.train_detector` y `florast.detect_objects` |
 
 ## Composición temporal de un índice
@@ -134,6 +136,11 @@ florast.segment("otra_orto.tif", "copas.safetensors", "copas_clases.tif").result
 florast.train_detector([("orto.tif", "pinos.geojson")], "pinos.safetensors",
                        "deepforest.safetensors").result()
 florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos.geojson").result()
+
+# 4. O clasificar píxeles con Random Forest o SVM: bastan unas muestras de cada clase y se entrena en minutos o menos.
+florast.train_classifier([("sentinel2.tif", "muestras.geojson")], "cobertura.safetensors",
+                         class_property="clase").result()
+florast.segment("sentinel2.tif", "cobertura.safetensors", "cobertura.tif").result()
 ```
 
 ![Área quemada en Penco y Concepción, Chile, segmentada con FloRast](https://raw.githubusercontent.com/Felipe-Flores-creator/FloRast_pruebas/main/resultados/area_quemada_penco/2_penco_lirquen.png)
@@ -143,6 +150,10 @@ aquí con Sentinel-2. IoU de 0,66 frente al mapa de Copernicus; un umbral de dNB
 
 Ajustar el detector con 160 fotos subió los árboles encontrados de 26 % a 62 % en 60 fotos de vuelos que no vio, pero
 8 de cada 10 cajas no calzaban con un árbol etiquetado (umbral por defecto): revíselas, o suba `score_thresh`.
+
+Random Forest y SVM no ganan siempre: con datos reales, la SVM lineal superó a la red en copas de árboles (IoU de 0,50 frente
+a 0,45), pero en el incendio los dos perdieron contra un umbral de dNBR (0,61 el mejor, frente a 0,65). Ver la
+[prueba 10](https://github.com/Felipe-Flores-creator/FloRast_pruebas/tree/main/pruebas/10_modelos_clasicos).
 
 Los pesos de DeepForest (licencia MIT, unos 130 MB) se bajan aparte: ver la
 [guía de uso](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/GUIA_DE_USO.md). Entrenar en CPU es
@@ -208,7 +219,7 @@ block, within a fixed memory limit and with millisecond cancellation. No GDAL re
 It also does **zonal statistics, drone orthomosaic mosaicking, LiDAR (LAS/LAZ) to DSM and DTM, Sentinel-2
 super-resolution and GeoAI**: tree detection, image segmentation and training of your own models.
 
-Status: **0.0.6, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
+Status: **0.0.7, under development (alpha)**. Wheel for **64-bit Windows**, Python ≥ 3.10.
 
 ```
 pip install florast
@@ -234,6 +245,8 @@ pip install florast
 | Sentinel-2 enhanced to 10, 5 or 2.5 m | `florast.super_resolve` |
 | To detect or count trees in aerial photos | `florast.detect_trees` |
 | To classify pixels with your own model (crowns, burned area, crops) | `florast.train_segmenter` and `florast.segment` |
+| To classify land cover from a few samples of each class (Random Forest or SVM) | `florast.train_classifier` and `florast.segment` |
+| To draw labels on an image, in the browser | `florast.label_segmentation` and `florast.label_detection` |
 | To detect your own objects in aerial photos | `florast.train_detector` and `florast.detect_objects` |
 
 ### Temporal composite of an index
@@ -327,6 +340,11 @@ florast.segment("other_ortho.tif", "crowns.safetensors", "crown_classes.tif").re
 florast.train_detector([("ortho.tif", "pines.geojson")], "pines.safetensors",
                        "deepforest.safetensors").result()
 florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines.geojson").result()
+
+# 4. Or classify pixels with Random Forest or SVM: a few samples of each class are enough, and it trains in minutes or less.
+florast.train_classifier([("sentinel2.tif", "samples.geojson")], "landcover.safetensors",
+                         class_property="class").result()
+florast.segment("sentinel2.tif", "landcover.safetensors", "landcover.tif").result()
 ```
 
 ![Burned area in Penco and Concepción, Chile, segmented with FloRast](https://raw.githubusercontent.com/Felipe-Flores-creator/FloRast_pruebas/main/resultados/area_quemada_penco/2_penco_lirquen.png)
@@ -336,6 +354,10 @@ here to Sentinel-2. IoU of 0.66 against the Copernicus map; a dNBR threshold giv
 
 Adapting the detector with 160 photos raised the trees found from 26 % to 62 % on 60 photos from flights it never saw,
 but 8 out of 10 boxes did not match a labelled tree (default threshold): review them, or raise `score_thresh`.
+
+Random Forest and SVM do not always win: on real data, the linear SVM beat the network on tree crowns (IoU of 0.50 against
+0.45), but on the fire both lost to a dNBR threshold (0.61 at best, against 0.65). See
+[test 10](https://github.com/Felipe-Flores-creator/FloRast_pruebas/tree/main/pruebas/10_modelos_clasicos) (in Spanish).
 
 The DeepForest weights (MIT license, about 130 MB) are downloaded separately: see the
 [user guide](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md). Training on a CPU is

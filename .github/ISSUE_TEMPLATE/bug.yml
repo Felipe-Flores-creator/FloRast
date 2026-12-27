@@ -21,6 +21,6 @@ body:
     id: version
     attributes:
       label: FloRast, Python and Windows version / Versión de FloRast, Python y Windows
-      placeholder: "florast 0.0.6, Python 3.12, Windows 11"
+      placeholder: "florast 0.0.7, Python 3.12, Windows 11"
     validations:
       required: true

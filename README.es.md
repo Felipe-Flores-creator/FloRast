@@ -16,7 +16,7 @@ superresolución de Sentinel-2 y GeoIA**: detección de árboles, segmentación 
 > **¿En qué se diferencia de GDAL? ¿Cuándo conviene uno u otro?** Ver
 > [docs/FLORAST_Y_GDAL.md](docs/FLORAST_Y_GDAL.md).
 
-Estado: **0.0.6, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
+Estado: **0.0.7, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
 `pip install florast` (Windows de 64 bits).
 
 ## Proyecto abierto y en continua actualización
@@ -39,6 +39,8 @@ Estado: **0.0.6, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de
 | Mejorar Sentinel-2 a 10, 5 o 2,5 m | `florast.super_resolve` |
 | Detectar o contar árboles en fotos aéreas | `florast.detect_trees` |
 | Clasificar píxeles con un modelo propio (copas, área quemada, cultivos) | `florast.train_segmenter` y `florast.segment` |
+| Clasificar coberturas con unas pocas muestras de cada clase (Random Forest o SVM) | `florast.train_classifier` y `florast.segment` |
+| Dibujar etiquetas sobre una imagen, en el navegador | `florast.label_segmentation` y `florast.label_detection` |
 | Detectar sus propios objetos en fotos aéreas | `florast.train_detector` y `florast.detect_objects` |
 
 ## Uso desde Python
@@ -122,7 +124,7 @@ promedio de cada píxel original se conserva.
 Todo el flujo dentro de FloRast, en Rust y en CPU: **sin PyTorch, sin GDAL y sin tarjeta gráfica**.
 
 ```python
-# 1. Etiquetar a mano en un panel del navegador (desde la próxima versión): polígonos (label_segmentation) o cajas (label_detection).
+# 1. Etiquetar a mano en un panel del navegador: polígonos (label_segmentation) o cajas (label_detection).
 florast.label_segmentation("orto.tif", "copas.geojson", ["copa"]).result()
 #    O que FloRast proponga las copas, para corregirlas en ese panel (class_property="class") o en QGIS.
 florast.detect_trees("orto.tif", "deepforest.safetensors", "copas.geojson", shape="ellipse").result()
@@ -135,6 +137,11 @@ florast.segment("otra_orto.tif", "copas.safetensors", "copas_clases.tif").result
 florast.train_detector([("orto.tif", "pinos.geojson")], "pinos.safetensors",
                        "deepforest.safetensors").result()
 florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos.geojson").result()
+
+# 4. O clasificar píxeles con Random Forest o SVM: bastan unas muestras de cada clase y se entrena en minutos o menos.
+florast.train_classifier([("sentinel2.tif", "muestras.geojson")], "cobertura.safetensors",
+                         class_property="clase").result()
+florast.segment("sentinel2.tif", "cobertura.safetensors", "cobertura.tif").result()
 ```
 
 ![Área quemada en Penco y Concepción, Chile, segmentada con FloRast](https://raw.githubusercontent.com/Felipe-Flores-creator/FloRast_pruebas/main/resultados/area_quemada_penco/2_penco_lirquen.png)
@@ -145,9 +152,9 @@ aquí con Sentinel-2. IoU de 0,66 frente al mapa de Copernicus; un umbral de dNB
 Ajustar el detector con 160 fotos subió los árboles encontrados de 26 % a 62 % en 60 fotos de vuelos que no vio, pero
 8 de cada 10 cajas no calzaban con un árbol etiquetado (umbral por defecto): revíselas, o suba `score_thresh`.
 
-**En la próxima versión** (ya en este repositorio, todavía no en PyPI): el panel de etiquetado (`label_segmentation`,
-`label_detection`) y `florast.train_classifier`, que clasifica píxeles con Random Forest o SVM a partir de unas pocas muestras
-de cada clase. Con la 0.0.6, dibuje los polígonos en QGIS y guárdelos en GeoJSON.
+Random Forest y SVM no ganan siempre: con datos reales, la SVM lineal superó a la red en copas de árboles (IoU de 0,50 frente
+a 0,45), pero en el incendio los dos perdieron contra un umbral de dNBR (0,61 el mejor, frente a 0,65). Ver la
+[prueba 10](https://github.com/Felipe-Flores-creator/FloRast_pruebas/tree/main/pruebas/10_modelos_clasicos).
 
 Los pesos de DeepForest (licencia MIT, unos 130 MB) se bajan aparte: ver la
 [guía de uso](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/GUIA_DE_USO.md). Entrenar en CPU es

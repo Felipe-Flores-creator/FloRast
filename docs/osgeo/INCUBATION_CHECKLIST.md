@@ -44,10 +44,10 @@ what is missing. A checked box means that the point is met today.
 
 - [x] **Defined release process:** in [CONTRIBUTING.en.md](../../CONTRIBUTING.en.md#tests-and-releases), run by
   [`release.yml`](../../.github/workflows/release.yml).
-- [x] **Tests run before each release:** required by `release.yml` starting with the version after 0.0.6. Version 0.0.6
+- [x] **Tests run before each release:** required by `release.yml` starting with 0.0.7. Version 0.0.6
   only ran the Python tests in that step.
 - [x] **Documented testing process:** [developer guide, section 3](../en/DEVELOPER_GUIDE.md#3-run-the-tests).
-- [ ] **Stable release:** the latest version is 0.0.6. The Python API can still change.
+- [ ] **Stable release:** the latest version is 0.0.7. The Python API can still change.
 
 ## OSGeo committees and community
 

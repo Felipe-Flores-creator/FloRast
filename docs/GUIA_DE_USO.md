@@ -6,8 +6,8 @@ Esta guía explica cómo usar FloRast como **librería de Python**: desde un scr
 Python o un notebook (Jupyter, VS Code), sin QGIS. Incluye **todos los comandos** de la librería,
 con sus opciones, y recetas listas para copiar.
 
-Versión de FloRast: 0.0.6. Todos los ejemplos de esta guía se probaron con el paquete instalado con
-`pip` en un entorno limpio. El mosaico, LiDAR y los GeoTIFF por franjas necesitan la versión 0.0.3 o
+Versión de FloRast: 0.0.7. Antes de publicar cada versión se prueba el paquete ya instalado en un Windows
+limpio. El mosaico, LiDAR y los GeoTIFF por franjas necesitan la versión 0.0.3 o
 posterior.
 
 ---
@@ -41,7 +41,7 @@ línea) y la tercera instala FloRast. Para comprobar que quedó instalado:
 python -c "import florast; print(florast.__version__)"
 ```
 
-Debe mostrar el número de versión, por ejemplo `0.0.6`.
+Debe mostrar el número de versión, por ejemplo `0.0.7`.
 
 Otros comandos útiles:
 
@@ -625,7 +625,7 @@ florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos_detectados.g
 ### 4.16 `florast.label_segmentation` y `florast.label_detection`: etiquetar a mano
 
 Abren un panel en el navegador para dibujar sobre la imagen las etiquetas con que se entrena: **polígonos** para
-segmentación y **cajas** para detección. Necesitan una versión posterior a la 0.0.6.
+segmentación y **cajas** para detección. Necesitan la versión 0.0.7 o posterior.
 
 ```python
 r = florast.label_segmentation("orto.tif", "copas.geojson", ["pino", "maleza"]).result()
@@ -676,7 +676,7 @@ python -m florast label-detection orto.tif pinos.geojson --classes pino
 ### 4.17 `florast.train_classifier`: Random Forest y SVM
 
 Clasifica cada píxel a partir de **unas pocas muestras de cada clase**, sin red neuronal. Se entrena en segundos o pocos
-minutos y el modelo se aplica con el mismo `florast.segment` (4.12). Necesita una versión posterior a la 0.0.6.
+minutos y el modelo se aplica con el mismo `florast.segment` (4.12). Necesita la versión 0.0.7 o posterior.
 
 ```python
 t = florast.train_classifier([("sentinel2.tif", "muestras.geojson")], "cobertura.safetensors",
