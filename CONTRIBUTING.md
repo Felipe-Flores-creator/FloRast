@@ -57,7 +57,7 @@ En `qgis/` la licencia es `GPL-2.0-or-later`.
 
 - Mensajes de commit, comentarios y documentación en español; se acepta inglés si no escribe
   español. La documentación en inglés
-  (`README.en.md`, `docs/en/`) se mantiene a la par de la versión en español.
+  (`README.md`, `docs/en/`) se mantiene a la par de la versión en español.
 - Si cambia un resultado medido (memoria, tiempo, exactitud), indique cómo lo midió.
 
 ## Errores y preguntas

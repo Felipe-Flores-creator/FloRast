@@ -390,7 +390,7 @@ cualquier otro ráster.
 
 ## 10. Para saber más
 
-- `README.md`: instalación y primer uso.
+- `README.es.md`: instalación y primer uso.
 - `docs/FloRast_guia_de_uso.pdf` (texto en `docs/GUIA_DE_USO.md`): guía de uso de la librería de Python, con todos los comandos.
 - `docs/DESIGN.md`: diseño y registro de decisiones de cada fase.
 - `docs/STABILITY.md`: pruebas de estabilidad con resultados medidos.

@@ -394,7 +394,7 @@ other raster.
 
 ## 10. Further reading
 
-- [`README.en.md`](../../README.en.md): installation and first use.
+- [`README.md`](../../README.md): installation and first use.
 - [`USER_GUIDE.md`](USER_GUIDE.md): user guide for the Python library, with every command.
 - `docs/DESIGN.md`: design and decision log for each phase (Spanish).
 - `docs/STABILITY.md`: stability tests with measured results (Spanish).

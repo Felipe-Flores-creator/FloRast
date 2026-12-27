@@ -1072,7 +1072,7 @@ S += bullets([
 S.append(P("9  ·  Para saber más", "h1"))
 S.append(table([
     ["Documento del repositorio", "Contenido"],
-    ["README.md", "Instalación y primer uso (incluye polígonos)"],
+    ["README.es.md", "Instalación y primer uso (incluye polígonos)"],
     ["docs/FloRast_guia_de_uso.pdf", "Guía de uso de la librería de Python: todos los comandos, con ejemplos"],
     ["docs/FLORAST_Y_GDAL.md", "Este mismo contenido, en texto"],
     ["docs/DESIGN.md", "Diseño y decisiones (parte vectorial: §10 octies)"],

@@ -56,7 +56,7 @@ In `qgis/` the license is `GPL-2.0-or-later`.
 ## Style
 
 - Commit messages, code comments and documentation are written in Spanish; English is fine if you
-  do not write Spanish. The English documentation (`README.en.md`, `docs/en/`) is kept in step with
+  do not write Spanish. The English documentation (`README.md`, `docs/en/`) is kept in step with
   the Spanish version.
 - If you change a measured result (memory, time, accuracy), say how you measured it.
 

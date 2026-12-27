@@ -1,231 +1,235 @@
 # FloRast
 
-**Español** | [English](README.en.md)
+**English** | [Español](README.es.md)
 
-Motor ráster en Rust para imágenes satelitales a gran escala, integrable en QGIS **sin congelar
-ni cerrar la aplicación**.
+A Python library, written in Rust, for processing satellite and drone imagery **within a memory limit you choose**.
+It needs neither GDAL nor PyTorch, and it plugs into QGIS without freezing or crashing the application.
 
-FloRast busca escenas Sentinel-2 en un catálogo STAC, las lee por partes desde la nube (COG),
-las reproyecta a una grilla común (aunque crucen zonas UTM), calcula un índice espectral con
-máscara de nubes y lo resume en el tiempo (mediana, media, percentiles…). Todo por bloques,
-dentro de un límite de memoria fijo y con cancelación en milisegundos.
+FloRast searches a STAC catalog for Sentinel-2 scenes, reads them piece by piece from the cloud
+(COG), reprojects them to a common grid (even across UTM zones), computes a spectral index with a
+cloud mask and summarises it over time (median, mean, percentiles…). Everything runs block by
+block, within a fixed memory limit and with millisecond cancellation.
 
-También hace **estadísticas zonales, mosaicos de ortofotos de dron, LiDAR (LAS/LAZ) a DSM y DTM,
-superresolución de Sentinel-2 y GeoIA**: detección de árboles, segmentación y entrenamiento de modelos propios.
+It also does **zonal statistics, drone orthomosaic mosaicking, LiDAR (LAS/LAZ) to DSM and DTM, Sentinel-2
+super-resolution and GeoAI**: tree detection, image segmentation and training of your own models.
 
-> **¿En qué se diferencia de GDAL? ¿Cuándo conviene uno u otro?** Ver
-> [docs/FLORAST_Y_GDAL.md](docs/FLORAST_Y_GDAL.md).
+> **How is it different from GDAL? When should you use one or the other?** See
+> [docs/en/FLORAST_AND_GDAL.md](docs/en/FLORAST_AND_GDAL.md).
 
-Estado: **0.0.6, en desarrollo**. Probado en Windows 11 con QGIS 4.4. Paquete de Python en PyPI:
-`pip install florast` (Windows de 64 bits).
+Status: **0.0.6, under development**. Tested on Windows 11 with QGIS 4.4. Python package on PyPI:
+`pip install florast` (64-bit Windows).
 
-## Proyecto abierto y en continua actualización
+## Open project, continuously updated
 
-- **Vea las pruebas:** [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas) es un repositorio público con datos reales, imágenes de los
-  resultados, el código para repetirlos y sus límites.
-- **Colabore:** haga un *fork*, cree una rama y abra un *pull request*. Cómo hacerlo:
-  [CONTRIBUTING.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.md). Errores e ideas: [issues](https://github.com/Felipe-Flores-creator/FloRast/issues).
-- **Siga los cambios:** FloRast está en desarrollo activo; lo nuevo de cada versión está en
-  [versiones](https://github.com/Felipe-Flores-creator/FloRast/releases).
+- **See the tests:** [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas) is a public repository with real data, images of the results,
+  the code to repeat them and their limits (in Spanish).
+- **Contribute:** fork the repository, create a branch and open a pull request. How to:
+  [CONTRIBUTING.en.md](https://github.com/Felipe-Flores-creator/FloRast/blob/main/CONTRIBUTING.en.md). Bugs and ideas: [issues](https://github.com/Felipe-Flores-creator/FloRast/issues).
+- **Follow the changes:** FloRast is in active development; what is new in each version is listed under
+  [releases](https://github.com/Felipe-Flores-creator/FloRast/releases).
 
-## Para qué sirve
+## What it is for
 
-| Necesita | Use |
+| You need | Use |
 |---|---|
-| NDVI, NDWI, NBR o EVI de Sentinel-2 sin nubes, para una zona y unas fechas | `florast.composite` |
-| Estadísticas de un ráster por polígono (predios, potreros, cuencas) | `florast.zonal_stats` |
-| Unir ortofotos de dron o modelos de elevación | `florast.mosaic` |
-| Pasar LiDAR (LAS/LAZ) a DSM o DTM | `florast.lidar_to_raster` |
-| Mejorar Sentinel-2 a 10, 5 o 2,5 m | `florast.super_resolve` |
-| Detectar o contar árboles en fotos aéreas | `florast.detect_trees` |
-| Clasificar píxeles con un modelo propio (copas, área quemada, cultivos) | `florast.train_segmenter` y `florast.segment` |
-| Detectar sus propios objetos en fotos aéreas | `florast.train_detector` y `florast.detect_objects` |
+| Cloud-free Sentinel-2 NDVI, NDWI, NBR or EVI for an area and dates | `florast.composite` |
+| Raster statistics per polygon (farms, paddocks, watersheds) | `florast.zonal_stats` |
+| To merge drone orthophotos or elevation models | `florast.mosaic` |
+| LiDAR (LAS/LAZ) to DSM or DTM | `florast.lidar_to_raster` |
+| Sentinel-2 enhanced to 10, 5 or 2.5 m | `florast.super_resolve` |
+| To detect or count trees in aerial photos | `florast.detect_trees` |
+| To classify pixels with your own model (crowns, burned area, crops) | `florast.train_segmenter` and `florast.segment` |
+| To detect your own objects in aerial photos | `florast.train_detector` and `florast.detect_objects` |
 
-## Uso desde Python
+## Using it from Python
 
 ```python
 import florast
 
 job = florast.composite(
-    bbox=(-72.04, -34.52, -71.96, -34.46),               # oeste, sur, este, norte (grados)
+    bbox=(-72.04, -34.52, -71.96, -34.46),               # west, south, east, north (degrees)
     datetime="2025-12-01T00:00:00Z/2026-02-28T23:59:59Z",
-    output="ndvi_mediana.tif",
+    output="ndvi_median.tif",
     index="ndvi",                                        # ndvi, ndwi, nbr, evi
     statistic="median",                                  # median, mean, min, max, count, p90…
-    engine=florast.Engine(memory_mib=512),               # opcional: límite de memoria
+    engine=florast.Engine(memory_mib=512),               # optional: memory limit
 )
-while not job.wait(0.5):          # vuelve de inmediato; el trabajo corre en segundo plano
+while not job.wait(0.5):          # returns immediately; the work runs in the background
     print(job.progress())
-print(job.result())               # job.cancel() lo detiene en cualquier momento
+print(job.result())               # job.cancel() stops it at any time
 ```
 
-Para correr el motor en un proceso separado (si falla, el proceso que llama sigue vivo):
-`florast.isolated.composite(...)`, con los mismos parámetros.
+To run the engine in a separate process (if it fails, the calling process stays alive):
+`florast.isolated.composite(...)`, with the same parameters.
 
-### Polígonos, sin GDAL
+### Polygons, without GDAL
 
 ```python
-# Composición recortada con un polígono (fuera de él, sin dato).
-job = florast.composite(aoi="predio.geojson", datetime="2026-01-01T00:00:00Z/2026-01-31T23:59:59Z",
-                        output="ndvi_predio.tif")
+# Composite clipped to a polygon (no data outside it).
+job = florast.composite(aoi="farm.geojson", datetime="2026-01-01T00:00:00Z/2026-01-31T23:59:59Z",
+                        output="ndvi_farm.tif")
 
-# Estadísticas por polígono: conteo, suma, media, mín., máx. y desviación estándar.
-job = florast.zonal_stats("ndvi_mediana.tif", "potreros.geojson", "ndvi_por_potrero.csv", band=1)
+# Per-polygon statistics: count, sum, mean, min, max and standard deviation.
+job = florast.zonal_stats("ndvi_median.tif", "paddocks.geojson", "ndvi_by_paddock.csv", band=1)
 job.result()
-filas = florast.read_zonal_csv("ndvi_por_potrero.csv")
+rows = florast.read_zonal_csv("ndvi_by_paddock.csv")
 ```
 
-El ráster puede ser local o una URL `http(s)://` (GeoTIFF por teselas o por franjas, sin
-compresión o con Deflate, LZW, ZSTD o JPEG, como los ortomosaicos de dron). Los polígonos van en GeoJSON (lon/lat o con
-código EPSG). Mismo resultado que `gdal_rasterize` + NumPy y que las estadísticas zonales de QGIS
-(ver `docs/STABILITY.md`).
+The raster can be local or an `http(s)://` URL (tiled or striped GeoTIFF, uncompressed or
+with Deflate, LZW, ZSTD or JPEG, such as drone orthomosaics). Polygons are given as GeoJSON (lon/lat or with an EPSG
+code). Same result as `gdal_rasterize` + NumPy and as QGIS zonal statistics (see
+`docs/STABILITY.md`).
 
-### Mosaicos y LiDAR
+### Mosaics and LiDAR
 
 ```python
-# Une imágenes o modelos de elevación, aunque tengan distinto CRS, resolución o sin dato.
-job = florast.mosaic(["a.tif", "b.tif", "c.tif"], "mosaico.tif")
+# Merges images or elevation models, even with different CRS, resolution or nodata.
+job = florast.mosaic(["a.tif", "b.tif", "c.tif"], "mosaic.tif")
 
-# LAS/LAZ a modelo de superficie (máximo) y de terreno (puntos de suelo).
-job = florast.lidar_to_raster(["nube.laz"], "dsm.tif", resolution=1.0)
-job = florast.lidar_to_raster(["nube.laz"], "dtm.tif", resolution=1.0,
+# LAS/LAZ to a surface model (maximum) and a terrain model (ground points).
+job = florast.lidar_to_raster(["cloud.laz"], "dsm.tif", resolution=1.0)
+job = florast.lidar_to_raster(["cloud.laz"], "dtm.tif", resolution=1.0,
                               statistic="mean", classes=[2])
 ```
 
-La memoria no depende del número de archivos ni de puntos: cada bloque lee solo lo que lo toca.
-Verificado contra `gdalwarp` y PDAL (ver `docs/STABILITY.md`).
+Memory does not depend on the number of files or points: each block reads only what touches it.
+Checked against `gdalwarp` and PDAL (see `docs/STABILITY.md`, Spanish only).
 
-### Superresolución de Sentinel-2 (aprendizaje automático)
+### Sentinel-2 super-resolution (machine learning)
 
-Usted elige la resolución (10, 5 o 2,5 m) y la memoria; la red trabaja por bloques dentro del límite.
+You choose the resolution (10, 5 or 2.5 m) and the memory; the network works by blocks within the limit.
 
 ```python
 region = dict(bbox=(-71.10, -34.45, -70.99, -34.36), datetime="2026-01-01T00:00:00Z/2026-02-28T23:59:59Z")
-motor = florast.Engine(memory_mib=256)
+engine = florast.Engine(memory_mib=256)
 
-florast.super_resolve("campo_10m.tif", resolution=10, engine=motor, **region).result()  # las diez bandas a 10 m
-florast.super_resolve("campo_5m.tif", resolution=5, engine=motor, **region).result()    # las diez bandas a 5 m
+florast.super_resolve("field_10m.tif", resolution=10, engine=engine, **region).result()  # all ten bands at 10 m
+florast.super_resolve("field_5m.tif", resolution=5, engine=engine, **region).result()    # all ten bands at 5 m
 
-# Índices en alta resolución, uno por banda (a 5 m si no indica resolution).
-florast.super_resolve("fuego_5m.tif", index=["nbr", "ndmi"], engine=motor, **region).result()
-florast.super_resolve("ndvi_5m.tif", index="ndvi", engine=motor, **region).result()
+# High-resolution indices, one per band (5 m unless resolution is given).
+florast.super_resolve("fire_5m.tif", index=["nbr", "ndmi"], engine=engine, **region).result()
+florast.super_resolve("ndvi_5m.tif", index="ndvi", engine=engine, **region).result()
 ```
 
-No necesita tarjeta gráfica ni instalar PyTorch. Las redes de 5 y 10 m se reentrenaron para FloRast con 36
-escenas reales. Medido en zonas que no vieron, frente a la ampliación común (cúbica): bandas de 20 m a 10 m,
-**60 a 62 % menos error**; NBR a 5 m, **21 a 36 % menos**; NDVI a 5 m, **9 a 22 % menos**. A 2,5 m (solo rojo,
-verde, azul e infrarrojo) la ganancia es de 0 a 4 %. El detalle añadido es una estimación, no una medición: el
-promedio de cada píxel original se conserva.
+No graphics card or PyTorch needed. The 5 m and 10 m networks were retrained for FloRast on 36 real scenes.
+Measured on areas they never saw, against ordinary (cubic) enlargement: 20 m bands to 10 m, **60 to 62 % less
+error**; NBR at 5 m, **21 to 36 % less**; NDVI at 5 m, **9 to 22 % less**. At 2.5 m (red, green, blue and near
+infrared only) the gain is 0 to 4 %. The added detail is an estimate, not a measurement: the average of each
+original pixel is preserved.
 
-### GeoIA: etiquetar, entrenar, segmentar y detectar
+### GeoAI: label, train, segment and detect
 
-Todo el flujo dentro de FloRast, en Rust y en CPU: **sin PyTorch, sin GDAL y sin tarjeta gráfica**.
+The whole workflow inside FloRast, in Rust and on the CPU: **no PyTorch, no GDAL and no graphics card**.
 
 ```python
-# 1. Etiquetar a mano en un panel del navegador: polígonos (label_segmentation) o cajas (label_detection).
-florast.label_segmentation("orto.tif", "copas.geojson", ["copa"]).result()
-#    O que FloRast proponga las copas, para corregirlas en ese panel (class_property="class") o en QGIS.
-florast.detect_trees("orto.tif", "deepforest.safetensors", "copas.geojson", shape="ellipse").result()
+# 1. Label by hand in a browser panel (from the next version): polygons (label_segmentation) or boxes (label_detection).
+florast.label_segmentation("ortho.tif", "crowns.geojson", ["crown"]).result()
+#    Or let FloRast propose the crowns, to correct them in that panel (class_property="class") or in QGIS.
+florast.detect_trees("ortho.tif", "deepforest.safetensors", "crowns.geojson", shape="ellipse").result()
 
-# 2. Entrenar con sus imágenes y polígonos, y segmentar otra imagen.
-florast.train_segmenter([("orto.tif", "copas.geojson")], "copas.safetensors").result()
-florast.segment("otra_orto.tif", "copas.safetensors", "copas_clases.tif").result()
+# 2. Train on your own images and polygons, then segment another image.
+florast.train_segmenter([("ortho.tif", "crowns.geojson")], "crowns.safetensors").result()
+florast.segment("other_ortho.tif", "crowns.safetensors", "crown_classes.tif").result()
 
-# 3. O ajustar el detector a sus objetos (pinos, palmas, plantas…) y usarlo.
-florast.train_detector([("orto.tif", "pinos.geojson")], "pinos.safetensors",
+# 3. Or adapt the detector to your objects (pines, palms, plants…) and use it.
+florast.train_detector([("ortho.tif", "pines.geojson")], "pines.safetensors",
                        "deepforest.safetensors").result()
-florast.detect_objects("otra_orto.tif", "pinos.safetensors", "pinos.geojson").result()
+florast.detect_objects("other_ortho.tif", "pines.safetensors", "pines.geojson").result()
 ```
 
-![Área quemada en Penco y Concepción, Chile, segmentada con FloRast](https://raw.githubusercontent.com/Felipe-Flores-creator/FloRast_pruebas/main/resultados/area_quemada_penco/2_penco_lirquen.png)
+![Burned area in Penco and Concepción, Chile, segmented with FloRast](https://raw.githubusercontent.com/Felipe-Flores-creator/FloRast_pruebas/main/resultados/area_quemada_penco/2_penco_lirquen.png)
 
-*Incendio de Penco y Concepción (Chile, enero de 2026): red entrenada con FloRast en otro incendio y aplicada
-aquí con Sentinel-2. IoU de 0,66 frente al mapa de Copernicus; un umbral de dNBR da 0,65.*
+*Penco and Concepción wildfire (Chile, January 2026): a network trained with FloRast on another fire and applied
+here to Sentinel-2. IoU of 0.66 against the Copernicus map; a dNBR threshold gives 0.65.*
 
-Ajustar el detector con 160 fotos subió los árboles encontrados de 26 % a 62 % en 60 fotos de vuelos que no vio, pero
-8 de cada 10 cajas no calzaban con un árbol etiquetado (umbral por defecto): revíselas, o suba `score_thresh`.
+Adapting the detector with 160 photos raised the trees found from 26 % to 62 % on 60 photos from flights it never saw,
+but 8 out of 10 boxes did not match a labelled tree (default threshold): review them, or raise `score_thresh`.
 
-Los pesos de DeepForest (licencia MIT, unos 130 MB) se bajan aparte: ver la
-[guía de uso](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/GUIA_DE_USO.md). Entrenar en CPU es
-lento y con pocos datos la mejora puede ser chica. Pruebas con datos reales y sus límites:
+**Coming in the next version** (already in this repository, not yet on PyPI): the labelling panel (`label_segmentation`,
+`label_detection`) and `florast.train_classifier`, which classifies pixels with Random Forest or SVM from a few samples per
+class. With 0.0.6, draw the polygons in QGIS and save them as GeoJSON.
+
+The DeepForest weights (MIT license, about 130 MB) are downloaded separately: see the
+[user guide](https://github.com/Felipe-Flores-creator/FloRast/blob/main/docs/en/USER_GUIDE.md). Training on a CPU is
+slow, and with little data the gain can be small. Tests on real data, with their limits:
 [FloRast_pruebas](https://github.com/Felipe-Flores-creator/FloRast_pruebas).
 
-### Elegir memoria y velocidad
+### Choosing memory and speed
 
 ```python
-motor = florast.Engine(profile="ahorro")       # 256 MB y 2 núcleos: deja el equipo libre, más lento
-motor = florast.Engine(profile="equilibrado")  # por defecto: la mitad de la RAM disponible
-motor = florast.Engine(profile="rapido")       # más memoria para la caché: menos descargas repetidas
+engine = florast.Engine(profile="ahorro")       # "saver": 256 MB and 2 cores, leaves the computer free, slower
+engine = florast.Engine(profile="equilibrado")  # "balanced", the default: half of the available RAM
+engine = florast.Engine(profile="rapido")       # "fast": more memory for the cache, fewer repeated downloads
 
-# O con números exactos (mandan sobre el perfil):
-motor = florast.Engine(memory_mib=1024, threads=4, cache_fraction=0.5)
+# Or with exact numbers (they override the profile):
+engine = florast.Engine(memory_mib=1024, threads=4, cache_fraction=0.5)
 
-job = florast.composite(bbox=..., datetime=..., output="ndvi.tif", engine=motor)
-print(motor.memory_peak, motor.cache_stats)    # pico de memoria y lecturas de teselas
+job = florast.composite(bbox=..., datetime=..., output="ndvi.tif", engine=engine)
+print(engine.memory_peak, engine.cache_stats)   # memory peak and tile reads
 ```
 
-Con más memoria se descarga menos y se termina antes (medido: 512 MiB → 1 GiB, de 117 s a 64 s y
-4 veces menos datos; ver `docs/BENCHMARKS.md`).
+The profile names are Spanish words and are passed exactly as written above.
 
-## Uso desde QGIS
+More memory means fewer downloads and a faster finish (measured: 512 MiB → 1 GiB, from 117 s to
+64 s and 4 times less data; see `docs/BENCHMARKS.md`).
 
-El complemento `qgis/florast_qgis` agrega al Processing Toolbox:
+## Using it from QGIS
 
-- **FloRast → Composición temporal de índice espectral (Sentinel-2)**: región por rectángulo o
-  por capa de polígonos.
-- **FloRast → Estadísticas zonales (memoria acotada)**: agrega a una copia de la capa de
-  polígonos los campos `_count`, `_sum`, `_mean`, `_min`, `_max` y `_stdev`.
+The `qgis/florast_qgis` plugin adds to the Processing Toolbox:
 
-Por defecto corren en un proceso separado.
+- **FloRast → Spectral index temporal composite (Sentinel-2)**: region given as a rectangle or a
+  polygon layer.
+- **FloRast → Zonal statistics (bounded memory)**: adds the fields `_count`, `_sum`, `_mean`,
+  `_min`, `_max` and `_stdev` to a copy of the polygon layer.
 
-## Compilar
+By default they run in a separate process. (The algorithm names in QGIS are currently shown in
+Spanish.)
 
-Requisitos: Rust ≥ 1.95 y, para la wheel de Python, `maturin` ≥ 1.16.
+## Building
+
+Requirements: Rust ≥ 1.95 and, for the Python wheel, `maturin` ≥ 1.16.
 
 ```
 cargo test --workspace
-.\crates\florast-py\build_wheel.ps1 -Maturin <maturin.exe> -Python <python.exe> -Out <carpeta>
+.\crates\florast-py\build_wheel.ps1 -Maturin <maturin.exe> -Python <python.exe> -Out <folder>
 ```
 
-## Documentación
+## Documentation
 
-| Documento | Contenido |
+| Document | Contents |
 |---|---|
-| [docs/GUIA_DE_USO.md](docs/GUIA_DE_USO.md) | Guía de uso de la librería de Python, con todos los comandos |
-| [docs/FLORAST_Y_GDAL.md](docs/FLORAST_Y_GDAL.md) | Para qué sirve FloRast y comparación con GDAL |
-| [docs/DESIGN.md](docs/DESIGN.md) | Diseño y registro de decisiones por fase |
-| [docs/STABILITY.md](docs/STABILITY.md) | Pruebas de estabilidad (memoria, cancelación, QGIS) con resultados medidos |
-| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Mediciones de rendimiento |
+| [docs/en/USER_GUIDE.md](docs/en/USER_GUIDE.md) | User guide for the Python library, with every command |
+| [docs/en/FLORAST_AND_GDAL.md](docs/en/FLORAST_AND_GDAL.md) | What FloRast is for and how it compares with GDAL |
+| [docs/DESIGN.md](docs/DESIGN.md) | Design and decision log per phase (Spanish only) |
+| [docs/STABILITY.md](docs/STABILITY.md) | Stability tests (memory, cancellation, QGIS) with measured results (Spanish only) |
+| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Performance measurements (Spanish only) |
 
-La guía de uso, la comparación con GDAL y la licencia también están en inglés: ver
-[README.en.md](README.en.md) y [docs/en/](docs/en/).
+## Community contributions
 
-## Aportes de la comunidad
+The repository is public and accepts code contributions: fork it, create a branch and open a pull
+request against `main`. For bugs and ideas, open an [issue](https://github.com/Felipe-Flores-creator/FloRast/issues).
+Steps and conditions are in [CONTRIBUTING.en.md](CONTRIBUTING.en.md), who decides in [GOVERNANCE.md](GOVERNANCE.md), and
+the behaviour we expect in the [code of conduct](CODE_OF_CONDUCT.md).
 
-El repositorio es público y recibe aportes de código: haga un *fork*, cree una rama y abra un *pull
-request* contra `main`. Para errores e ideas, un [issue](https://github.com/Felipe-Flores-creator/FloRast/issues).
-Los pasos y las condiciones están en [CONTRIBUTING.md](CONTRIBUTING.md); quién decide, en
-[GOVERNANCE.es.md](GOVERNANCE.es.md); y el trato que se espera, en el [código de conducta](CODE_OF_CONDUCT.es.md).
+## Author and support
 
-## Autor y soporte
+FloRast is created and maintained by **Felipe Flores Cuadra**, founder and developer, who is responsible
+for all of its support and maintenance. Contact: felipe.ignacio.geo@gmail.com
 
-FloRast es creado y mantenido por **Felipe Flores Cuadra**, fundador y desarrollador, de quien depende
-todo su soporte y mantenimiento. Contacto: felipe.ignacio.geo@gmail.com
+## License
 
-## Licencia
+FloRast is released under the **[MIT](LICENSE)** license, the same as GDAL. You may use, modify,
+distribute and sell it, including inside commercial and closed-source products.
 
-FloRast tiene licencia **[MIT](LICENSE)**, la misma de GDAL. Se puede usar, modificar, distribuir y
-vender, también dentro de productos comerciales y cerrados.
+**The condition is attribution:** every copy of FloRast, or product that includes it, must keep the
+notice *"Copyright (c) 2026 Felipe Flores Cuadra"* and the license text. To mention it in documents,
+credits or publications:
 
-**La condición es el reconocimiento:** toda copia de FloRast, o producto que lo incluya, debe conservar
-el aviso *«Copyright (c) 2026 Felipe Flores Cuadra»* y el texto de la licencia. Para mencionarlo en
-documentos, créditos o publicaciones:
+> This product uses FloRast, developed by Felipe Flores Cuadra.
 
-> Este producto utiliza FloRast, desarrollado por Felipe Flores Cuadra.
+It comes without warranty. Third-party components keep their own licenses ([THIRD_PARTY.md](THIRD_PARTY.md)).
 
-Se entrega sin garantía. Los componentes de terceros mantienen sus licencias ([THIRD_PARTY.md](THIRD_PARTY.md)).
+Versions 0.0.1 to 0.0.3 were published under the previous license; MIT applies from 0.0.4 on.
 
-Las versiones 0.0.1 a 0.0.3 se publicaron con la licencia anterior; MIT rige desde la 0.0.4.
-
-El **complemento de QGIS** (carpeta `qgis/`) es aparte y se publica con licencia **GPL versión 2 o
-posterior** ([qgis/LICENSE](qgis/LICENSE)), como exige el repositorio oficial de complementos de QGIS.
+The **QGIS plugin** (`qgis/` folder) is separate and is released under the **GPL version 2 or later**
+([qgis/LICENSE](qgis/LICENSE)), as required by the official QGIS plugin repository.
