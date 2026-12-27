@@ -7,8 +7,9 @@
 
 use std::fmt::Debug;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use burn::module::Module;
+use burn::module::{Module, ModuleVisitor, Param};
 use burn::store::{BurnToPyTorchAdapter, ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore};
 use burn::tensor::activation::softmax;
 use burn::tensor::{Device, Tensor, TensorData};
@@ -17,6 +18,25 @@ use ndarray::{Array3, ArrayView3};
 
 use crate::modelfile::ModelInfo;
 use crate::segment::Segmenter;
+
+/// burn sortea los pesos con un generador único del proceso y lo hace recién
+/// al usarlos. Quien siembre, o pueda gastar números de ese generador, toma
+/// este candado: así dos trabajos a la vez no se mezclan los sorteos.
+pub(crate) fn rng_lock() -> MutexGuard<'static, ()> {
+    static RNG: Mutex<()> = Mutex::new(());
+    RNG.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sortea ahora los pesos que burn dejó para el primer uso.
+pub(crate) fn draw_weights<M: Module>(net: &M) {
+    struct Draw;
+    impl ModuleVisitor for Draw {
+        fn visit_float<const D: usize>(&mut self, param: &Param<Tensor<D>>) {
+            let _ = param.val();
+        }
+    }
+    net.visit(&mut Draw);
+}
 
 /// Una arquitectura de segmentación.
 pub trait SegNet: Module + Debug + Send + Sync + 'static {
@@ -68,6 +88,15 @@ impl<N: SegNet> SegModel<N> {
         })
     }
 
+    /// Como [`SegModel::on_device`], con pesos que dependen solo de `seed`.
+    pub fn seeded(cfg: N::Config, device: Device, seed: u64) -> Result<Self> {
+        let _rng = rng_lock();
+        device.seed(seed);
+        let m = Self::on_device(cfg, device)?;
+        draw_weights(&m.net);
+        Ok(m)
+    }
+
     /// Carga un safetensors escrito por PyTorch (`state_dict()`) o por
     /// [`SegModel::save_safetensors`]. Falta de un solo tensor = error.
     pub fn load_safetensors(cfg: N::Config, path: impl AsRef<Path>) -> Result<Self> {
@@ -88,6 +117,7 @@ impl<N: SegNet> SegModel<N> {
         for (a, b) in N::load_keys() {
             store = store.with_key_remapping(*a, *b);
         }
+        let _rng = rng_lock();
         let r = self
             .net
             .load_from(&mut store)

@@ -93,7 +93,7 @@ pub struct FitOptions {
     pub lr: f64,
     /// Peso de cada clase en la pérdida, el fondo primero.
     pub class_weights: Option<Vec<f32>>,
-    /// Semilla de la división, el orden y los aumentos.
+    /// Semilla de la división, los pesos iniciales, el orden y los aumentos.
     pub seed: u64,
 }
 
@@ -473,7 +473,7 @@ pub fn fit_segmenter(
                 base,
                 depth,
             };
-            run(UNetModel::on_device(cfg, device)?, &r)?
+            run(UNetModel::seeded(cfg, device, o.seed)?, &r)?
         }
         Arch::ResUNet(resnet) => {
             let cfg = ResUNetConfig {
@@ -481,7 +481,7 @@ pub fn fit_segmenter(
                 classes: k,
                 resnet,
             };
-            run(ResUNetModel::on_device(cfg, device)?, &r)?
+            run(ResUNetModel::seeded(cfg, device, o.seed)?, &r)?
         }
     };
     Ok(FitReport {

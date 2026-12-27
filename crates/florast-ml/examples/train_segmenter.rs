@@ -435,18 +435,19 @@ fn main() -> R<()> {
     let dev = Device::flex().autodiff();
     let fitted = match (cfg.arch.as_str(), cfg.resnet) {
         ("resunet", Some(resnet)) => {
-            let m = ResUNetModel::on_device(
+            let m = ResUNetModel::seeded(
                 ResUNetConfig {
                     in_channels: 3,
                     classes: 2,
                     resnet,
                 },
                 dev,
+                cfg.seed,
             )?;
             fit(m, &cfg, pretrained.as_deref(), &train_s, &val_s, &budget, &info, &out, &rss)?
         }
         ("unet", _) => {
-            let m = UNetModel::on_device(
+            let m = UNetModel::seeded(
                 UNetConfig {
                     in_channels: 3,
                     classes: 2,
@@ -454,6 +455,7 @@ fn main() -> R<()> {
                     depth: cfg.depth,
                 },
                 dev,
+                cfg.seed,
             )?;
             fit(m, &cfg, pretrained.as_deref(), &train_s, &val_s, &budget, &info, &out, &rss)?
         }

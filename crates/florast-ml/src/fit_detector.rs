@@ -69,7 +69,7 @@ pub struct DetectorOptions {
     pub lr: f64,
     /// IoU desde el que una detección cuenta como acierto al medir.
     pub iou: f32,
-    /// Semilla de la división, el orden y los aumentos.
+    /// Semilla de la división, los pesos nuevos, el orden y los aumentos.
     pub seed: u64,
 }
 
@@ -290,7 +290,7 @@ pub fn fit_detector(
                 context: "el entrenamiento del detector: baje `min_size` o aumente el límite"
                     .into(),
             })?;
-    let (mut model, new_classes) = RetinaNetModel::load_for_training(classes, &o.init)?;
+    let (mut model, new_classes) = RetinaNetModel::load_for_training(classes, &o.init, o.seed)?;
     let frozen = model.to_inference();
     let data = Data {
         sources: &sources,

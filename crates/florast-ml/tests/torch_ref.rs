@@ -213,10 +213,10 @@ fn detector_accepts_other_classes_and_round_trips() {
     let path = Path::new(&dir).join("retinanet.safetensors");
     let info = detector_info(&path, "arbol").unwrap();
     assert_eq!(info.classes, ["arbol"]);
-    let (_, fresh) = RetinaNetModel::load_for_training(1, &path).unwrap();
+    let (_, fresh) = RetinaNetModel::load_for_training(1, &path, 0).unwrap();
     assert!(!fresh);
     assert!(RetinaNetModel::load_safetensors(3, &path).is_err());
-    let (m, fresh) = RetinaNetModel::load_for_training(3, &path).unwrap();
+    let (m, fresh) = RetinaNetModel::load_for_training(3, &path, 0).unwrap();
     assert!(fresh);
     let out = std::env::temp_dir().join(format!("florast-det-{}.safetensors", std::process::id()));
     let mut three = info;

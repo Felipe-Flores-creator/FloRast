@@ -568,7 +568,7 @@ mod tests {
             base: 4,
             depth: 1,
         };
-        let model = UNetModel::on_device(cfg, Device::flex().autodiff()).unwrap();
+        let model = UNetModel::seeded(cfg, Device::flex().autodiff(), 0).unwrap();
         let opts = TrainOptions {
             tile: 8,
             epochs: 30,
@@ -604,8 +604,57 @@ mod tests {
 
         // Sin memoria suficiente: error claro antes de empezar.
         let tiny = MemoryBudget::new(1024);
-        let model = UNetModel::on_device(cfg, Device::flex().autodiff()).unwrap();
+        let model = UNetModel::seeded(cfg, Device::flex().autodiff(), 0).unwrap();
         let e = train(model, &Toy, None, &opts, &tiny, &cancel, |_, _| Ok(()));
         assert!(matches!(e, Err(FloRastError::OutOfMemory { .. })));
+    }
+
+    /// Los pesos iniciales también salen de la semilla, aunque otro
+    /// entrenamiento los esté sorteando al mismo tiempo.
+    #[test]
+    fn same_seed_same_training() {
+        let losses = |seed: u64| {
+            let cfg = UNetConfig {
+                in_channels: 1,
+                classes: 2,
+                base: 4,
+                depth: 1,
+            };
+            let opts = TrainOptions {
+                tile: 8,
+                epochs: 3,
+                batch: 4,
+                lr: 0.02,
+                seed,
+                class_weights: None,
+                augment: false,
+                cosine: true,
+                keep_best: true,
+            };
+            let model = UNetModel::seeded(cfg, Device::flex().autodiff(), seed).unwrap();
+            let budget = MemoryBudget::new(64 << 20);
+            train(
+                model,
+                &Toy,
+                None,
+                &opts,
+                &budget,
+                &CancelToken::new(),
+                |_, _| Ok(()),
+            )
+            .unwrap()
+            .reports
+            .iter()
+            .map(|r| r.train_loss)
+            .collect::<Vec<_>>()
+        };
+        let want = losses(1);
+        assert_ne!(want, losses(2));
+        std::thread::scope(|s| {
+            let runs: Vec<_> = [1, 2, 1, 3].map(|k| (k, s.spawn(move || losses(k)))).into();
+            for (k, run) in runs {
+                assert_eq!(run.join().unwrap() == want, k == 1, "semilla {k}");
+            }
+        });
     }
 }

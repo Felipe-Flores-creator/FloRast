@@ -29,6 +29,7 @@ use crate::detect::{
     match_anchors, nms, postprocess, resize_bilinear, resize_shape,
 };
 use crate::grid::ChipGrid;
+use crate::model::rng_lock;
 use crate::modelfile::ModelInfo;
 use crate::resnet::{Bottleneck, FLORAST_KEYS, ResNet, TORCHVISION_KEYS};
 use crate::unet::up2;
@@ -216,17 +217,28 @@ impl RetinaNetModel {
     /// Carga pesos de DeepForest o de torchvision (`state_dict()` en
     /// safetensors). Falta de un solo tensor = error.
     pub fn load_safetensors(classes: usize, path: impl AsRef<Path>) -> Result<Self> {
-        Ok(Self::load_on(classes, path.as_ref(), Device::flex(), false)?.0)
+        Ok(Self::load_on(classes, path.as_ref(), Device::flex(), None)?.0)
     }
 
     /// Como [`RetinaNetModel::load_safetensors`], en un dispositivo con
     /// autodiff. Si el archivo es de un modelo con otro número de clases, la
-    /// capa que clasifica empieza de cero; el segundo valor dice si pasó.
-    pub fn load_for_training(classes: usize, path: impl AsRef<Path>) -> Result<(Self, bool)> {
-        Self::load_on(classes, path.as_ref(), Device::flex().autodiff(), true)
+    /// capa que clasifica empieza de cero, con pesos que dependen solo de
+    /// `seed`; el segundo valor dice si pasó.
+    pub fn load_for_training(
+        classes: usize,
+        path: impl AsRef<Path>,
+        seed: u64,
+    ) -> Result<(Self, bool)> {
+        Self::load_on(classes, path.as_ref(), Device::flex().autodiff(), Some(seed))
     }
 
-    fn load_on(classes: usize, path: &Path, d: Device, other_classes: bool) -> Result<(Self, bool)> {
+    /// Con `seed` se acepta un archivo con otras clases.
+    fn load_on(classes: usize, path: &Path, d: Device, seed: Option<u64>) -> Result<(Self, bool)> {
+        let other_classes = seed.is_some();
+        let _rng = rng_lock();
+        if let Some(seed) = seed {
+            d.seed(seed);
+        }
         let mut m = Self::on_device(classes, d)?;
         if other_classes {
             m.reset_classifier();
