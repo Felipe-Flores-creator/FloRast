@@ -24,7 +24,8 @@ contribuciones a esa carpeta se rigen por ella.
 1. Para cambios grandes, abra primero un *issue* y explique la idea. Así se evita trabajo que no se
    pueda aceptar.
 2. Haga un *fork*, cree una rama y haga sus cambios.
-3. Compruebe que las pruebas pasan:
+3. Compruebe que las pruebas pasan (la [guía de desarrollo](docs/GUIA_DE_DESARROLLO.md) explica cómo compilar y dónde está
+   cada cosa):
 
    ```
    cargo test --workspace
@@ -48,8 +49,9 @@ En `qgis/` la licencia es `GPL-2.0-or-later`.
 
 ## Pruebas y versiones
 
-- Las pruebas automáticas corren en GitHub Actions (Windows): `geoia.yml` en cada cambio a las partes que cubre.
-- Una versión sale al subir una etiqueta `vX.Y.Z`: `release.yml` construye el paquete de Python en un Windows limpio, lo
+- Las pruebas automáticas corren en GitHub Actions (Windows) en cada *pull request* que toque el código: `tests.yml` (motor,
+  lectura y escritura, reproyección, STAC, vectores, LiDAR y superresolución) y `geoia.yml` (modelos y Python).
+- Una versión sale al subir una etiqueta `vX.Y.Z`: `release.yml` corre todas esas pruebas, construye el paquete de Python en un Windows limpio, lo
   prueba instalado y lo publica en GitHub con las notas de `docs/releases/`. Después un mantenedor lo sube a PyPI.
 - Una versión no se publica si falla alguna prueba.
 

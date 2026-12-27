@@ -1,0 +1,51 @@
+# Pruebas de los módulos de Rust que geoia.yml no cubre. También las llama release.yml antes de publicar.
+name: tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["crates/**", "vendor/**", "Cargo.toml", "Cargo.lock", ".github/workflows/tests.yml"]
+  pull_request:
+    paths: ["crates/**", "vendor/**", "Cargo.toml", "Cargo.lock", ".github/workflows/tests.yml"]
+  workflow_dispatch: {}
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: rust (${{ matrix.grupo }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: motor
+            crates: -p florast-core -p florast-io -p florast-ops -p florast-warp
+          - grupo: datos
+            crates: -p florast-stac -p florast-vector -p florast-lidar -p florast-sr
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.95"
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.grupo }}
+      - name: Clippy
+        run: cargo clippy ${{ matrix.crates }} --all-targets -- -D warnings
+      - name: Pruebas
+        shell: pwsh
+        # Las fallas quedan como anotaciones públicas (los registros piden iniciar sesión).
+        run: |
+          cargo test --release ${{ matrix.crates }} --no-fail-fast 2>&1 | Tee-Object -FilePath tests.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Select-String -Path tests.log -Pattern "panicked at|^test .* FAILED|^error" -Context 0,2 |
+              Select-Object -First 8 |
+              ForEach-Object { Write-Output "::error title=tests::$($_.Line) $($_.Context.PostContext -join ' ')" }
+          }
+          exit $code

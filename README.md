@@ -208,7 +208,8 @@ cargo test --workspace
 
 The repository is public and accepts code contributions: fork it, create a branch and open a pull
 request against `main`. For bugs and ideas, open an [issue](https://github.com/Felipe-Flores-creator/FloRast/issues).
-Steps and conditions are in [CONTRIBUTING.en.md](CONTRIBUTING.en.md), who decides in [GOVERNANCE.md](GOVERNANCE.md), and
+Steps and conditions are in [CONTRIBUTING.en.md](CONTRIBUTING.en.md), how to build and test in the
+[developer guide](docs/en/DEVELOPER_GUIDE.md), who decides in [GOVERNANCE.md](GOVERNANCE.md), and
 the behaviour we expect in the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Author and support

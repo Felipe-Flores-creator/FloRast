@@ -21,7 +21,8 @@ to that folder are governed by it.
 1. For large changes, open an issue first and explain the idea. This avoids work that cannot be
    accepted.
 2. Fork the repository, create a branch and make your changes.
-3. Check that the tests pass:
+3. Check that the tests pass (the [developer guide](docs/en/DEVELOPER_GUIDE.md) explains how to build and where things
+   are):
 
    ```
    cargo test --workspace
@@ -48,8 +49,9 @@ In `qgis/` the license is `GPL-2.0-or-later`.
 
 ## Tests and releases
 
-- Automated tests run on GitHub Actions (Windows): `geoia.yml`, on every change to the parts it covers.
-- Pushing a `vX.Y.Z` tag makes a release: `release.yml` builds the Python package on a clean Windows machine, tests it
+- Automated tests run on GitHub Actions (Windows) on every pull request that touches the code: `tests.yml` (engine, input
+  and output, reprojection, STAC, vectors, LiDAR and super-resolution) and `geoia.yml` (models and Python).
+- Pushing a `vX.Y.Z` tag makes a release: `release.yml` runs all those tests, builds the Python package on a clean Windows machine, tests it
   once installed and publishes it on GitHub with the notes in `docs/releases/`. A maintainer then uploads it to PyPI.
 - A version is not published if any test fails.
 

@@ -9,9 +9,12 @@ on:
             "crates/florast-vector/**", "crates/florast-py/**", "tools/ml-ref/**",
             "Cargo.toml", "Cargo.lock", ".github/workflows/geoia.yml"]
   pull_request:
-    paths: ["crates/florast-ml/**", "tools/ml-ref/**", "Cargo.toml", "Cargo.lock",
-            ".github/workflows/geoia.yml"]
+    paths: ["crates/florast-ml/**", "crates/florast-core/**", "crates/florast-io/**",
+            "crates/florast-vector/**", "crates/florast-py/**", "tools/ml-ref/**",
+            "Cargo.toml", "Cargo.lock", ".github/workflows/geoia.yml"]
   workflow_dispatch: {}
+  # La llama release.yml antes de publicar.
+  workflow_call: {}
 
 permissions:
   contents: read

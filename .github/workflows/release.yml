@@ -10,7 +10,13 @@ permissions:
   contents: write
 
 jobs:
+  # Una versión no se publica si falla alguna prueba.
+  tests:
+    uses: ./.github/workflows/tests.yml
+  geoia:
+    uses: ./.github/workflows/geoia.yml
   wheel:
+    needs: [tests, geoia]
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
