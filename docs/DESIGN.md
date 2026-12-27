@@ -1257,5 +1257,8 @@ probará en la Fase 2, de punta a punta.
   clase en 4 000 píxeles. Entrenando con los mismos datos, exactitud media de 5 semillas: 0,8977 FloRast y 0,8984
   scikit-learn.
 
-**No verificado:** las pruebas de Python nuevas (corren en la CI), el tiempo por píxel en un ortomosaico, y datos reales
-(Fase 4).
+**En la CI** (Windows, compilación optimizada, scikit-learn 1.10.0): mismos resultados contra scikit-learn. Aplicar 100
+árboles (111 716 nodos) tomó 10,8 y 14,6 µs por píxel en un hilo, en dos corridas: 18–24 min para 100 Mpx con un hilo,
+sin contar lectura ni texturas. Es más que los 7–17 min estimados.
+
+**No verificado:** el tiempo real en un ortomosaico con varios hilos, y datos reales (Fase 4).

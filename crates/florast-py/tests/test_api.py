@@ -432,8 +432,9 @@ class GeoIA(unittest.TestCase):
             self.assertEqual(info["features"][:5], ["b1", "b2", "b3", "exg", "(b2-b1)/(b2+b1)"])
             self.assertEqual(info["params"]["trees"], 20)
             out = os.path.join(d, "clases.tif")
-            s = florast.segment(images[2][0], model, out, engine=engine).result()
-            self.assertEqual(s["arch"], "random_forest")
+            job = florast.segment(images[2][0], model, out, engine=engine)
+            job.result()
+            self.assertEqual(job.report()["arch"], "random_forest")
             self.assertTrue(os.path.exists(out))
             with self.assertRaises(florast.InvalidInputError):
                 florast.segment(images[2][0], model, out, tile=64, engine=engine).result()
