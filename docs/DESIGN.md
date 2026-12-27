@@ -1308,7 +1308,8 @@ Guía de uso §4.17 (ES y EN): cuándo conviene cada modelo, solo con lo medido 
 
 `test_train_then_segment` falló una vez en la CI (IoU 0) en un commit que no tocaba código. `seed` fijaba la división, el
 orden y los aumentos, pero no los pesos iniciales: burn los sortea con un generador único del proceso, y recién al usarlos.
-Ahora `SegModel::seeded` y `RetinaNetModel::load_for_training` siembran y sortean todo bajo un mismo candado. Con los
+Ahora `SegModel::seeded` y `RetinaNetModel::load_for_training` siembran y sortean todo bajo un mismo candado, y los
+constructores sin semilla también lo toman: sin eso, crear otra red a la vez cambiaba el sorteo (visto en la CI). Con los
 datos de esa prueba, 12 semillas dieron un IoU de 0,99 o más; una pasó 12 épocas marcando solo fondo antes de aprender.
 La falla original no se pudo repetir, porque sus pesos no se conocen: que fuera un mal sorteo es lo más probable, no algo
 comprobado.

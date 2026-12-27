@@ -29,7 +29,7 @@ use crate::detect::{
     match_anchors, nms, postprocess, resize_bilinear, resize_shape,
 };
 use crate::grid::ChipGrid;
-use crate::model::rng_lock;
+use crate::model::{draw_weights, rng_lock};
 use crate::modelfile::ModelInfo;
 use crate::resnet::{Bottleneck, FLORAST_KEYS, ResNet, TORCHVISION_KEYS};
 use crate::unet::up2;
@@ -176,10 +176,14 @@ pub struct RetinaNetModel {
 impl RetinaNetModel {
     /// Red con pesos aleatorios para `classes` clases (DeepForest: 1).
     pub fn new(classes: usize) -> Result<Self> {
-        Self::on_device(classes, Device::flex())
+        let _rng = rng_lock();
+        let m = Self::lazy(classes, Device::flex())?;
+        draw_weights(&m.net);
+        Ok(m)
     }
 
-    fn on_device(classes: usize, d: Device) -> Result<Self> {
+    /// Red con los pesos sin sortear todavía (ver [`rng_lock`]).
+    fn lazy(classes: usize, d: Device) -> Result<Self> {
         if classes == 0 {
             return Err(FloRastError::InvalidInput("se necesita al menos una clase".into()));
         }
@@ -239,7 +243,7 @@ impl RetinaNetModel {
         if let Some(seed) = seed {
             d.seed(seed);
         }
-        let mut m = Self::on_device(classes, d)?;
+        let mut m = Self::lazy(classes, d)?;
         if other_classes {
             m.reset_classifier();
         }

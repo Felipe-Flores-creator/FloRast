@@ -609,11 +609,24 @@ mod tests {
         assert!(matches!(e, Err(FloRastError::OutOfMemory { .. })));
     }
 
+    /// Todos los pesos de una red, en orden.
+    fn weights(m: &UNetModel) -> Vec<f32> {
+        struct All(Vec<f32>);
+        impl burn::module::ModuleVisitor for All {
+            fn visit_float<const D: usize>(&mut self, p: &burn::module::Param<Tensor<D>>) {
+                self.0.extend(p.val().into_data().try_into_vec::<f32>().unwrap());
+            }
+        }
+        let mut v = All(Vec::new());
+        burn::module::Module::visit(m.net(), &mut v);
+        v.0
+    }
+
     /// Los pesos iniciales también salen de la semilla, aunque otro
     /// entrenamiento los esté sorteando al mismo tiempo.
     #[test]
     fn same_seed_same_training() {
-        let losses = |seed: u64| {
+        let run = |seed: u64| {
             let cfg = UNetConfig {
                 in_channels: 1,
                 classes: 2,
@@ -632,8 +645,9 @@ mod tests {
                 keep_best: true,
             };
             let model = UNetModel::seeded(cfg, Device::flex().autodiff(), seed).unwrap();
+            let start = weights(&model);
             let budget = MemoryBudget::new(64 << 20);
-            train(
+            let t = train(
                 model,
                 &Toy,
                 None,
@@ -642,18 +656,20 @@ mod tests {
                 &CancelToken::new(),
                 |_, _| Ok(()),
             )
-            .unwrap()
-            .reports
-            .iter()
-            .map(|r| r.train_loss)
-            .collect::<Vec<_>>()
+            .unwrap();
+            let losses: Vec<f64> = t.reports.iter().map(|r| r.train_loss).collect();
+            (start, losses)
         };
-        let want = losses(1);
-        assert_ne!(want, losses(2));
+        let want = run(1);
+        assert_ne!(want.0, run(2).0);
         std::thread::scope(|s| {
-            let runs: Vec<_> = [1, 2, 1, 3].map(|k| (k, s.spawn(move || losses(k)))).into();
-            for (k, run) in runs {
-                assert_eq!(run.join().unwrap() == want, k == 1, "semilla {k}");
+            let runs = [1, 2, 1, 3].map(|k| (k, s.spawn(move || run(k))));
+            for (k, r) in runs {
+                let (start, losses) = r.join().unwrap();
+                assert_eq!(start == want.0, k == 1, "pesos iniciales, semilla {k}");
+                if k == 1 {
+                    assert_eq!(losses, want.1);
+                }
             }
         });
     }

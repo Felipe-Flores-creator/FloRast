@@ -227,6 +227,8 @@ mod tests {
 
     #[test]
     fn shapes_and_param_counts_match_torchvision() {
+        // Los pesos se sortean al usarlos: no debe mezclarse con otra prueba.
+        let _rng = crate::model::rng_lock();
         let d = Device::flex();
         // burn cuenta también la media y la varianza de cada BatchNorm
         // (`RunningState`); PyTorch no (son búferes). Por eso se suma

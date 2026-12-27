@@ -81,6 +81,15 @@ impl<N: SegNet> SegModel<N> {
     /// Red con pesos aleatorios en `device` (p. ej. `Device::flex().autodiff()`
     /// para entrenar).
     pub fn on_device(cfg: N::Config, device: Device) -> Result<Self> {
+        let _rng = rng_lock();
+        let m = Self::lazy(cfg, device)?;
+        draw_weights(&m.net);
+        Ok(m)
+    }
+
+    /// Red con los pesos sin sortear todavía: solo para quien los sortee o
+    /// los reemplace enseguida bajo [`rng_lock`].
+    fn lazy(cfg: N::Config, device: Device) -> Result<Self> {
         Ok(Self {
             net: N::build(&cfg, &device)?,
             cfg,
@@ -92,7 +101,7 @@ impl<N: SegNet> SegModel<N> {
     pub fn seeded(cfg: N::Config, device: Device, seed: u64) -> Result<Self> {
         let _rng = rng_lock();
         device.seed(seed);
-        let m = Self::on_device(cfg, device)?;
+        let m = Self::lazy(cfg, device)?;
         draw_weights(&m.net);
         Ok(m)
     }
@@ -100,7 +109,7 @@ impl<N: SegNet> SegModel<N> {
     /// Carga un safetensors escrito por PyTorch (`state_dict()`) o por
     /// [`SegModel::save_safetensors`]. Falta de un solo tensor = error.
     pub fn load_safetensors(cfg: N::Config, path: impl AsRef<Path>) -> Result<Self> {
-        let mut m = Self::new(cfg)?;
+        let mut m = Self::lazy(cfg, Device::flex())?;
         m.load_weights(path, None)?;
         Ok(m)
     }
