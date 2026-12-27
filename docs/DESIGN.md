@@ -1285,3 +1285,30 @@ sin contar lectura ni texturas. Es más que los 7–17 min estimados.
 
 **No verificado:** las pruebas de Python de la SVM y su tiempo por píxel optimizado (los mide la CI), la memoria real y
 los datos reales (Fase 4). Nyström sigue pendiente de esa medida.
+
+### Fase 4: datos reales (2026-12-27)
+
+Prueba 10 de FloRast_pruebas (FloRast `656a7e6`, opciones por defecto, límite de 1024 MiB): ningún modelo gana siempre.
+
+| Caso | Random Forest | SVM RBF | SVM lineal | U-Net | Método simple |
+|---|---|---|---|---|---|
+| Penco, IoU de quemado | 0,61 | 0,59 | 0,52 | 0,66 | 0,65 (dNBR) |
+| Copas NEON, IoU de copa | 0,35 | 0,40 | 0,50 | 0,45 | 0,42 (ExG) |
+| Kulen, 11 clases, exactitud | 0,64 | 0,57 | 0,56 | — | 0,51 (promedio más cercano) |
+
+- Las métricas de FloRast coinciden con las calculadas aparte con rasterio y NumPy. Memoria real máxima: 402 MiB.
+- Aplicar en Kulen (18,4 Mpx): 193 s Random Forest, 4,5 s SVM lineal y 2 857 s SVM RBF, con 15 983 vectores. Nyström
+  queda justificado por esa medida, pero no está hecho.
+
+### Fase 5: documentación (2026-12-27)
+
+Guía de uso §4.17 (ES y EN): cuándo conviene cada modelo, solo con lo medido en la prueba 10.
+
+### Semilla de las redes (2026-12-27)
+
+`test_train_then_segment` falló una vez en la CI (IoU 0) en un commit que no tocaba código. `seed` fijaba la división, el
+orden y los aumentos, pero no los pesos iniciales: burn los sortea con un generador único del proceso, y recién al usarlos.
+Ahora `SegModel::seeded` y `RetinaNetModel::load_for_training` siembran y sortean todo bajo un mismo candado. Con los
+datos de esa prueba, 12 semillas dieron un IoU de 0,99 o más; una pasó 12 épocas marcando solo fondo antes de aprender.
+La falla original no se pudo repetir, porque sus pesos no se conocen: que fuera un mal sorteo es lo más probable, no algo
+comprobado.

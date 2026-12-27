@@ -475,7 +475,7 @@ Tenga presente:
 Aplica un modelo de segmentación (una U-Net) a un ráster completo y escribe un COG con la clase de cada
 píxel. El modelo es un archivo `.safetensors` que trae adentro todo lo necesario: bandas, normalización y
 nombres de las clases. Se entrena con `florast.train_segmenter` (ver 4.14) o con PyTorch
-(`tools/ml-ref/unet.py` guarda el mismo formato).
+(`tools/ml-ref/unet.py` guarda el mismo formato). También aplica los modelos de `florast.train_classifier` (ver 4.17).
 
 ```python
 print(florast.model_info("copas.safetensors"))
@@ -575,7 +575,7 @@ florast.segment("otra_orto.tif", "copas.safetensors", "copas_clases.tif").result
 | `base`, `depth` | 16, 3 | Tamaño de la U-Net simple |
 | `resnet` | ninguno | `18` o `34`: usa una ResNet como encoder; es más grande y más lenta |
 | `init` | ninguno | Modelo FloRast de la misma forma y clases para seguir entrenándolo, o un encoder preentrenado con `resnet` |
-| `seed` | 0 | Misma semilla, mismo reparto de datos |
+| `seed` | 0 | Misma semilla, mismo reparto de datos y mismos pesos iniciales (hasta la 0.0.6, solo el reparto) |
 
 - **Las métricas de `test` son de zonas que la red no vio.** Si la imagen es chica pueden faltar bloques, y
   FloRast avisa: agregue imágenes o baje `block`.
@@ -672,6 +672,59 @@ python -m florast label-detection orto.tif pinos.geojson --classes pino
 - **Todo lo que no marque se aprende como fondo.** De un mosaico grande no basta con etiquetar una parte: recorte la
   imagen a la zona que etiquetó por completo.
 - Para corregir lo que propone `detect_trees`, use `class_property="class"`.
+
+### 4.17 `florast.train_classifier`: Random Forest y SVM
+
+Clasifica cada píxel a partir de **unas pocas muestras de cada clase**, sin red neuronal. Se entrena en segundos o pocos
+minutos y el modelo se aplica con el mismo `florast.segment` (4.12). Necesita una versión posterior a la 0.0.6.
+
+```python
+t = florast.train_classifier([("sentinel2.tif", "muestras.geojson")], "cobertura.safetensors",
+                             class_property="clase", indices=[(8, 4), (3, 8)])
+r = t.result()
+print(r["test"])          # {'bosque': {'iou': …, 'f1': …}, 'agua': …}
+print(r["importance"])    # qué variables pesaron más (solo Random Forest)
+print(r["warnings"])
+
+florast.segment("sentinel2.tif", "cobertura.safetensors", "cobertura.tif").result()
+```
+
+**Cuál usar.** En la [prueba 10](https://github.com/Felipe-Flores-creator/FloRast_pruebas/tree/main/pruebas/10_modelos_clasicos),
+con datos reales y las opciones por defecto, ninguno ganó siempre:
+
+| Caso | Random Forest | SVM RBF | SVM lineal | U-Net | Método simple |
+|---|---|---|---|---|---|
+| Cobertura de suelo, 11 clases, Sentinel-2 (exactitud) | **64 %** | 57 % | 56 % | no se probó | 51 % (promedio más cercano) |
+| Copas de árboles, foto aérea (IoU) | 0,35 | 0,40 | **0,50** | 0,45 | 0,42 (verdor ExG) |
+| Área quemada, Sentinel-2 (IoU) | 0,61 | 0,59 | 0,52 | **0,66** | 0,65 (dNBR) |
+
+- **Varias coberturas en una imagen satelital:** empiece con Random Forest. Las clases escasas o parecidas entre sí
+  salieron mal.
+- **Objetos en fotos de dron o avión:** pruebe también `model="svm", kernel="linear"` con `texture_radius`.
+- **Si un índice ya separa lo que busca** (área quemada, agua), un umbral puede bastar: en el incendio fue mejor que los tres.
+- **SVM RBF con muchas clases es muy lenta de aplicar:** 48 minutos para 18 millones de píxeles, frente a 3 minutos de
+  Random Forest y 5 segundos de la lineal.
+- Entrenar toma poco: pruebe los tres con `val_fraction=0.2` y compare `r["val"]`. Deje `r["test"]` para medir el que eligió.
+
+| Parámetro | Por defecto | Qué es |
+|---|---|---|
+| `images`, `output`, `class_property` | — | Como en `train_segmenter` (4.14) |
+| `model` | `"random_forest"` | O `"svm"` |
+| `unlabeled` | `"ignore"` | Lo que no tiene polígono no se usa. Con `"background"` es la clase `"fondo"`, y hay que etiquetar zonas completas |
+| `indices` | ninguno | Índices que se agregan a las bandas: `(8, 4)` es (b8 − b4) / (b8 + b4), con las bandas del archivo desde 1; `"exg"` es el verdor de una foto RGB |
+| `texture_radius` | ninguno | Agrega la media y la desviación alrededor de cada píxel: `[2, 6]` usa radios de 2 y 6 píxeles |
+| `samples_per_class` | 5.000 (2.000 con RBF) | Máximo de píxeles por clase para entrenar |
+| `class_weights` | todas 1 | Peso de cada clase |
+| `trees`, `max_depth`, `min_leaf` | 100, sin límite, 1 | Solo Random Forest |
+| `kernel`, `c`, `gamma` | `"rbf"`, 1, 1 / n.º de variables | Solo SVM. `gamma` solo con `"rbf"` |
+| `block` | según la imagen | Lado de los bloques que se reparten entre entrenamiento, validación y prueba |
+| `val_fraction`, `test_fraction` | 0 (0,2 con SVM), 0,2 | Parte de los bloques para validación y prueba. La SVM usa la validación para calcular probabilidades |
+| `seed` | 0 | Misma semilla, mismo modelo |
+
+- **Reparta las muestras por toda la imagen.** Si todas quedan juntas, no alcanzan para separar entrenamiento y prueba.
+- La clase se decide píxel por píxel, así que el mapa sale más moteado que con una red.
+- Los índices suponen bandas sin desfase. Los productos Sentinel-2 L2A desde 2022, y los anteriores
+  reprocesados en la Colección 1, suman 1.000 a cada valor: réstelo antes.
 
 ---
 

@@ -478,7 +478,7 @@ Keep in mind:
 Applies a segmentation model (a U-Net) to a whole raster and writes a COG with the class of each pixel.
 The model is a `.safetensors` file that carries everything it needs: bands, normalisation and class
 names. Train it with `florast.train_segmenter` (see 4.14) or with PyTorch
-(`tools/ml-ref/unet.py` writes the same format).
+(`tools/ml-ref/unet.py` writes the same format). It also applies the models of `florast.train_classifier` (see 4.17).
 
 ```python
 print(florast.model_info("crowns.safetensors"))
@@ -576,7 +576,7 @@ florast.segment("other_ortho.tif", "crowns.safetensors", "crown_classes.tif").re
 | `base`, `depth` | 16, 3 | Size of the plain U-Net |
 | `resnet` | none | `18` or `34`: use a ResNet encoder; larger and slower |
 | `init` | none | FloRast model of the same shape and classes to keep training, or a pre-trained encoder with `resnet` |
-| `seed` | 0 | Same seed, same split of the data |
+| `seed` | 0 | Same seed, same split of the data and same initial weights (up to 0.0.6, only the split) |
 
 - **The `test` metrics come from areas the network did not see.** A small image may not have enough blocks,
   and FloRast says so: add images or lower `block`.
@@ -674,6 +674,60 @@ python -m florast label-detection ortho.tif pines.geojson --classes pine
 - **Anything you leave unmarked is learnt as background.** Labelling part of a large mosaic is not enough: clip the
   image to the area you labelled completely.
 - To correct what `detect_trees` proposes, use `class_property="class"`.
+
+### 4.17 `florast.train_classifier`: Random Forest and SVM
+
+Classifies each pixel from **a few samples of each class**, without a neural network. It trains in seconds or a few
+minutes, and the model is applied with the same `florast.segment` (4.12). It needs a version later than 0.0.6.
+
+```python
+t = florast.train_classifier([("sentinel2.tif", "samples.geojson")], "landcover.safetensors",
+                             class_property="class", indices=[(8, 4), (3, 8)])
+r = t.result()
+print(r["test"])          # {'forest': {'iou': …, 'f1': …}, 'water': …}
+print(r["importance"])    # which variables weighed most (Random Forest only)
+print(r["warnings"])
+
+florast.segment("sentinel2.tif", "landcover.safetensors", "landcover.tif").result()
+```
+
+**Which one to use.** In [test 10](https://github.com/Felipe-Flores-creator/FloRast_pruebas/tree/main/pruebas/10_modelos_clasicos),
+with real data and default options, none of them always won:
+
+| Case | Random Forest | RBF SVM | Linear SVM | U-Net | Simple method |
+|---|---|---|---|---|---|
+| Land cover, 11 classes, Sentinel-2 (accuracy) | **64 %** | 57 % | 56 % | not tested | 51 % (nearest mean) |
+| Tree crowns, aerial photo (IoU) | 0.35 | 0.40 | **0.50** | 0.45 | 0.42 (ExG greenness) |
+| Burned area, Sentinel-2 (IoU) | 0.61 | 0.59 | 0.52 | **0.66** | 0.65 (dNBR) |
+
+- **Several land covers in a satellite image:** start with Random Forest. Scarce classes, or classes that look alike,
+  came out badly.
+- **Objects in drone or aerial photos:** also try `model="svm", kernel="linear"` with `texture_radius`.
+- **If an index already separates what you are looking for** (burned area, water), a threshold may be enough: for the fire it
+  beat all three.
+- **An RBF SVM with many classes is very slow to apply:** 48 minutes for 18 million pixels, against 3 minutes for Random
+  Forest and 5 seconds for the linear one.
+- Training is quick: try all three with `val_fraction=0.2` and compare `r["val"]`. Keep `r["test"]` to measure the one you chose.
+
+| Parameter | Default | What it is |
+|---|---|---|
+| `images`, `output`, `class_property` | — | As in `train_segmenter` (4.14) |
+| `model` | `"random_forest"` | Or `"svm"` |
+| `unlabeled` | `"ignore"` | Areas without a polygon are not used. With `"background"` they are the `"fondo"` class, and whole areas must be labelled |
+| `indices` | none | Indices added to the bands: `(8, 4)` is (b8 − b4) / (b8 + b4), with the file's bands counted from 1; `"exg"` is the greenness of an RGB photo |
+| `texture_radius` | none | Adds the mean and deviation around each pixel: `[2, 6]` uses radii of 2 and 6 pixels |
+| `samples_per_class` | 5,000 (2,000 with RBF) | Maximum training pixels per class |
+| `class_weights` | all 1 | Weight of each class |
+| `trees`, `max_depth`, `min_leaf` | 100, no limit, 1 | Random Forest only |
+| `kernel`, `c`, `gamma` | `"rbf"`, 1, 1 / number of variables | SVM only. `gamma` only with `"rbf"` |
+| `block` | depends on the image | Side of the blocks shared out between training, validation and test |
+| `val_fraction`, `test_fraction` | 0 (0.2 with SVM), 0.2 | Share of the blocks for validation and test. The SVM uses validation to compute probabilities |
+| `seed` | 0 | Same seed, same model |
+
+- **Spread the samples over the whole image.** If they are all together, there are not enough to separate training from test.
+- Each pixel is decided on its own, so the map looks more speckled than with a network.
+- Indices assume bands without an offset. Sentinel-2 L2A products since 2022, and older ones reprocessed
+  in Collection 1, add 1,000 to each value: subtract it first.
 
 ---
 
