@@ -99,6 +99,14 @@ jobs:
           .\crates\florast-py\build_wheel.ps1 -Maturin maturin -Python python -Out wheels
           if ($LASTEXITCODE -ne 0) { Write-Output "::error title=florast-py::no se pudo construir el wheel"; exit 1 }
           python -m pip install --target pyt (Get-ChildItem wheels\*.whl).FullName
-          python -I -X utf8 crates\florast-py\tests\test_api.py pyt GeoIA
-          if ($LASTEXITCODE -ne 0) { Write-Output "::error title=florast-py::fallaron las pruebas GeoIA de Python"; exit 1 }
+          python -I -X utf8 crates\florast-py\tests\test_api.py pyt GeoIA 2>&1 | Tee-Object -FilePath py.log
+          if ($LASTEXITCODE -ne 0) {
+            # Una anotación por prueba fallida, con el final de su traza.
+            (Get-Content py.log -Raw) -split "={70}\r?\n" | Select-Object -Skip 1 -First 8 | ForEach-Object {
+              $t = $_.Trim() -replace "%", "%25" -replace "\r?\n", "%0A"
+              if ($t.Length -gt 3000) { $t = $t.Substring(0, 200) + " ... " + $t.Substring($t.Length - 2800) }
+              Write-Output "::error title=florast-py::$t"
+            }
+            exit 1
+          }
           Write-Output "::notice title=florast-py::wheel con segment/detect_trees/model_info: pruebas GeoIA de Python OK"
