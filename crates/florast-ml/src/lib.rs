@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-ml`: GeoIA en FloRast, en Rust puro y con memoria acotada.
 //!
 //! Fase 1 (datos), ver `docs/DESIGN.md` §10 terdecies:

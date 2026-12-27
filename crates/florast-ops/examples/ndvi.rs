@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! NDVI de punta a punta: COG (local o remoto) → NDVI por bloques → COG atómico.
 //!
 //! Uso:

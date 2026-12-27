@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Prueba de memoria con COG remotos (HTTP/TLS incluidos en la medición).
 //!
 //! `memtest_url <rojo> <nir> <salida.tif> <presupuesto_MiB> <tesela_salida> [col fila ancho alto]`

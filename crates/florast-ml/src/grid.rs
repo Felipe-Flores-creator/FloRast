@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Grilla de chips: ventanas cuadradas de lado fijo, con solape, que cubren
 //! todo el ráster.
 //!

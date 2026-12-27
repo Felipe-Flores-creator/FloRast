@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Entrenamiento (y ajuste fino) de redes de segmentación ([`SegNet`]) en
 //! Rust, en CPU.
 //!

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Decodificadores de teselas TIFF con tope de salida y asignación falible.
 //!
 //! Sustituyen a los decodificadores por defecto de `async-tiff`, que crecen sin

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """FloRast: motor ráster en Rust para imágenes satelitales a gran escala.
 
 Todo el trabajo corre fuera del hilo que llama y con el GIL liberado:

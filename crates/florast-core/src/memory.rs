@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Presupuesto de memoria global (ver `docs/DESIGN.md` §6).
 //!
 //! Todo buffer grande del motor se cubre con una [`Reservation`] obtenida de

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Curva de speedup: NDVI con 1..N hilos de cómputo (mediana de `reps` corridas).
 //!
 //! `speedup <rojo> <nir> <salida.tif> <presupuesto_MiB> <tesela_salida> <reps> <hilos,hilos,...> [deflate|none]`

@@ -29,8 +29,29 @@ to that folder are governed by it.
 
 4. Open the pull request against the `main` branch, saying what changes and why.
 
-Felipe Flores reviews every proposal and decides whether to accept it, ask for changes or reject
-it.
+A maintainer reviews every proposal and answers in the pull request: it is accepted, changes are requested, or it is
+rejected with a reason.
+
+By taking part you accept the [code of conduct](CODE_OF_CONDUCT.md). Who decides, and how to become a maintainer, is in
+[GOVERNANCE.md](GOVERNANCE.md).
+
+## License header
+
+Every new source file starts with its license and the copyright holder, which is whoever writes it:
+
+```
+// SPDX-FileCopyrightText: 2026 Your Name
+// SPDX-License-Identifier: MIT
+```
+
+In `qgis/` the license is `GPL-2.0-or-later`.
+
+## Tests and releases
+
+- Automated tests run on GitHub Actions (Windows): `geoia.yml`, on every change to the parts it covers.
+- Pushing a `vX.Y.Z` tag makes a release: `release.yml` builds the Python package on a clean Windows machine, tests it
+  once installed and publishes it on GitHub with the notes in `docs/releases/`. A maintainer then uploads it to PyPI.
+- A version is not published if any test fails.
 
 ## Style
 

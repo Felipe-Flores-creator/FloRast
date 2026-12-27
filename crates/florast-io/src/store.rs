@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Resolución de ubicaciones (HTTP(S) o disco local) a un `ObjectStore`,
 //! con reintentos y tiempos de espera explícitos.
 

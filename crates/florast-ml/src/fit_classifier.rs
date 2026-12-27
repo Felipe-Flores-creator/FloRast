@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! De rásteres y etiquetas GeoJSON a un modelo clásico listo para usar:
 //! abre los archivos, reparte los píxeles por bloques, toma la muestra,
 //! entrena, guarda y mide.

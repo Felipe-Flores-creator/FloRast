@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Máscaras: banda de calidad (SCL de Sentinel-2), valores y rangos.
 
 use florast_core::Raster;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Pruebas de lectura/escritura COG: ida y vuelta, escritura atómica con
 //! cancelación, errores claros y robustez ante archivos corruptos.
 

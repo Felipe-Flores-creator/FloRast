@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Segmentación de punta a punta: COG de entrada → `prepare_segment` en el
 //! motor con memoria limitada → COG de salida, comparado con la lectura
 //! directa de la fuente de segmentación (deben ser idénticos).

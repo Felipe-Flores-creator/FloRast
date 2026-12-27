@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Superresolución contra interpolación cúbica, con verdad conocida.
 
 1. Escena real de Sentinel-2 (protocolo de Wald): se degradan las bandas

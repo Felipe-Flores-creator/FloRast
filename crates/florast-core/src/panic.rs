@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Captura de panics en las fronteras del motor.
 //!
 //! Requiere `panic = "unwind"` (configurado en el workspace). Un panic nunca

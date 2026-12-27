@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Etiquetas: polígonos de un GeoJSON, con su clase, en la grilla de un
 //! ráster. Sirven para cualquier herramienta de etiquetado que exporte
 //! GeoJSON (QGIS, CVAT, Label Studio…).

@@ -1,0 +1,26 @@
+name: Bug / Error
+description: Something fails or gives a wrong result / Algo falla o da un resultado incorrecto
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / ¿Qué pasó?
+      description: What you expected and what you got, with the full error message. / Qué esperaba y qué obtuvo, con el mensaje de error completo.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Cómo repetirlo
+      description: The shortest code that shows it. A small file helps. / El código más corto que lo muestra. Un archivo chico ayuda.
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: FloRast, Python and Windows version / Versión de FloRast, Python y Windows
+      placeholder: "florast 0.0.6, Python 3.12, Windows 11"
+    validations:
+      required: true

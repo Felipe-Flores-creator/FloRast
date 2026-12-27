@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Mosaico de archivos: valores, sin dato, reglas, CRS, errores y limpieza.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Reducciones por píxel de varias entradas (series temporales). Solo cuentan
 //! los valores válidos; sin ninguno, el resultado es sin dato (salvo
 //! [`Count`], que da 0). Las definiciones siguen a NumPy (`nanmedian`,

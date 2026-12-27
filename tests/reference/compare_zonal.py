@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Estadísticas zonales de FloRast frente a GDAL + NumPy y frente a QGIS.
 
 Uso (con el Python de QGIS: GDAL, NumPy y qgis.analysis):

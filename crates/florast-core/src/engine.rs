@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Motor de ejecución por bloques.
 //!
 //! Modelo de hilos (ver `docs/DESIGN.md` §5.4):

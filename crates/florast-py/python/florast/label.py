@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Panel de etiquetado: dibujar en el navegador las etiquetas con que se entrena.
 
 :func:`label_segmentation` abre el panel para dibujar polígonos y

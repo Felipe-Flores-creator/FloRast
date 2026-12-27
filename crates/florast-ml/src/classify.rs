@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Clasificar un ráster píxel a píxel con un modelo clásico, como fuente de
 //! bloques.
 //!

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Lectura de LAS/LAZ por lotes acotados.
 
 use std::fs::File;

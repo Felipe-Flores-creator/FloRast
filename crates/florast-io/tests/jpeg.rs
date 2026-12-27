@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Lectura de GeoTIFF teselados con compresión JPEG (ortomosaicos de dron),
 //! en RGB y en YCbCr con tablas compartidas (`JPEGTables`).
 //!

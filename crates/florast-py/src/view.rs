@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Ver un ráster por teselas desde Python: lo que usa el panel de etiquetado
 //! (`python/florast/label.py`). Es interno, no API pública.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Reproyección por bloque de salida.
 //!
 //! [`Warp`] presenta una fuente en otra grilla (otro CRS, resolución u

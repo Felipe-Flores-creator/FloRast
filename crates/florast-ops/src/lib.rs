@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-ops`: operaciones ráster sobre el grafo diferido de
 //! `florast-core` ([`florast_core::Raster`]).
 //!

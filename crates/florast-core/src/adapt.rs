@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Adaptadores de fuentes.
 //!
 //! [`Upsample`]: lee una fuente en una grilla `k` veces más fina, alineada

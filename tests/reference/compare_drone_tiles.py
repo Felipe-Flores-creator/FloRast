@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Une tiles de ortomosaico de dron con `florast.mosaic` y compara con `gdalwarp`, midiendo la RAM.
 
 Uso: .\\tests\\reference\\qgis-python.ps1 tests\\reference\\compare_drone_tiles.py CARPETA_CON_FLORAST CARPETA_TEMPORAL [LIMITE_MIB ...]

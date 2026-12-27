@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Pruebas del grafo diferido: semántica, fusión, halos y reducciones,
 //! contra una evaluación directa sobre el arreglo completo.
 

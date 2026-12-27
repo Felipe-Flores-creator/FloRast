@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Segmentación semántica por teselas con solape, como fuente de bloques.
 //!
 //! **Teselas globales.** Las teselas de `tile × tile` píxeles forman una

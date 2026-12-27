@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Exporta el encoder ResNet preentrenado en ImageNet de torchvision
 (licencia BSD-3-Clause) a safetensors con prefijo `encoder.`, para
 `ResUNetModel::load_weights(ruta, Some("encoder."))`.

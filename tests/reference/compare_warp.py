@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Compara una salida de `warp_ref` (FloRast) con gdalwarp sobre la misma grilla.
 
 Uso (Python de QGIS): compare_warp.py <near|bilinear|cubic> <salida_florast.tif> <epsg> <res> <xmin> <ymax> <ancho> <alto> <et> <entradas...>

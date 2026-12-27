@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! GeoTIFF guardados por franjas (habituales en exportaciones de programas de
 //! fotogrametría): se leen igual que los teselados.
 

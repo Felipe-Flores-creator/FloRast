@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Red convolucional SPAN (variante SEN2SRLite) en Rust puro.
 //!
 //! Todas las convoluciones son «válidas» (sin relleno): cada una reduce el

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! RetinaNet (ResNet-50 + FPN) de torchvision en burn: la red de DeepForest.
 //!
 //! Carga los pesos de DeepForest (`weecology/deepforest-tree`, licencia MIT)

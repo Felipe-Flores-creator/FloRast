@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Reintentos de la búsqueda STAC ante fallos transitorios, contra un
 //! servidor HTTP local que responde una secuencia fija de estados.
 

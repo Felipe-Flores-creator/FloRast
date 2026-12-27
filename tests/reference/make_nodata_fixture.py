@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Crea un par rojo/NIR local con nodata y denominador cero a partir de datos reales.
 
 Uso (Python de QGIS):

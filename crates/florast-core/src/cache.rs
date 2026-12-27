@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Caché de teselas decodificadas con cargas compartidas, cargada al
 //! presupuesto de memoria.
 //!

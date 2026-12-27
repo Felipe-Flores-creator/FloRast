@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Detecta árboles con los pesos de DeepForest en Rust (FloRast) y mide
 //! precisión y exhaustividad contra cajas de verdad (los rectángulos que
 //! encierran las copas delineadas a mano).

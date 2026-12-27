@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Plan de un dataset: qué chips hay y a qué división va cada uno, sin leer
 //! un solo píxel. El plan ocupa unos pocos bytes por chip; los píxeles se
 //! leen después, de a un chip, con [`crate::read_chip`].

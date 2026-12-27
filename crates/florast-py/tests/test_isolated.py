@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Pruebas del modo aislado (proceso trabajador `florast-worker`).
 
 Uso: python -I -X utf8 tests/test_isolated.py [carpeta_con_florast]

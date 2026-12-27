@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Genera docs/FloRast_guia_de_uso.pdf a partir de docs/GUIA_DE_USO.md.
 
 Uso: python docs/make_guia_pdf.py docs/FloRast_guia_de_uso.pdf  (necesita reportlab y las

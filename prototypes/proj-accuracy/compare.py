@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Compara proj-core y proj4rs contra pyproj (PROJ) usando el CSV de projtest."""
 import csv
 import math

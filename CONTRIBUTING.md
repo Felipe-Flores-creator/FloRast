@@ -10,6 +10,9 @@ repositorio oficial: https://github.com/Felipe-Flores-creator/FloRast
 FloRast es software libre con licencia MIT ([LICENSE](LICENSE)). Puede hacer un *fork*, cambiarlo y usarlo
 como quiera, conservando el aviso de autoría de Felipe Flores Cuadra.
 
+Al participar acepta el [código de conducta](CODE_OF_CONDUCT.es.md). Quién decide y cómo llegar a ser
+mantenedor está en [GOVERNANCE.es.md](GOVERNANCE.es.md).
+
 Al enviar una contribución acepta que se publique con la misma licencia MIT y declara que el trabajo es
 suyo, o que tiene derecho a aportarlo. El historial del repositorio conserva su autoría.
 
@@ -29,7 +32,26 @@ contribuciones a esa carpeta se rigen por ella.
 
 4. Abra el *pull request* contra la rama `main`, diciendo qué cambia y por qué.
 
-Felipe Flores revisa cada propuesta y decide si se acepta, se pide un cambio o se rechaza.
+Un mantenedor revisa cada propuesta y responde en el mismo *pull request*: la acepta, pide un cambio o la rechaza
+explicando por qué.
+
+## Aviso de licencia
+
+Cada archivo fuente nuevo empieza con su licencia y el titular de los derechos, que es quien lo escribe:
+
+```
+// SPDX-FileCopyrightText: 2026 Su Nombre
+// SPDX-License-Identifier: MIT
+```
+
+En `qgis/` la licencia es `GPL-2.0-or-later`.
+
+## Pruebas y versiones
+
+- Las pruebas automáticas corren en GitHub Actions (Windows): `geoia.yml` en cada cambio a las partes que cubre.
+- Una versión sale al subir una etiqueta `vX.Y.Z`: `release.yml` construye el paquete de Python en un Windows limpio, lo
+  prueba instalado y lo publica en GitHub con las notas de `docs/releases/`. Después un mantenedor lo sube a PyPI.
+- Una versión no se publica si falla alguna prueba.
 
 ## Estilo
 

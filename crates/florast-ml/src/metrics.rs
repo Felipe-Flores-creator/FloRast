@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Métricas de segmentación a partir de una matriz de confusión.
 //!
 //! Se acumula píxel a píxel (clase real, clase predicha); los píxeles con la

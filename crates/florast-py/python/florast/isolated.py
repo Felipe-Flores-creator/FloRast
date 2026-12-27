@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Modo aislado: el motor corre en otro proceso (``florast-worker``).
 
 Si el trabajador muere por cualquier motivo (fallo nativo, falta de memoria

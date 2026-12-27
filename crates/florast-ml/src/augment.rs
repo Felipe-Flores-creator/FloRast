@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Aumentos geométricos: el grupo diédrico D4 (giros de 0°, 90°, 180° y
 //! 270° en sentido horario, con o sin espejo horizontal).
 //!

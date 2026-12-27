@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! ¿Vale la pena un pool de buffers? Mide el costo de reservar y llenar un
 //! buffer nuevo frente a reutilizar uno, para los tamaños de bloque del motor,
 //! en 1 y N hilos a la vez.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Prueba 7 (memoria), versión de CI: NDVI sobre datos sintéticos ≥ 20× el
 //! presupuesto; el heap real (asignador instrumentado) nunca supera el
 //! presupuesto más el margen documentado en `docs/STABILITY.md`.

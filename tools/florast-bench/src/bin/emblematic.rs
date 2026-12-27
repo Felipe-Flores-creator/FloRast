@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Caso emblemático de la Fase 4: mediana de NDVI enmascarado con SCL sobre
 //! Sentinel-2 L2A de Earth Search, en una grilla UTM a 10 m que puede cruzar
 //! zonas UTM, bajo un presupuesto de memoria.

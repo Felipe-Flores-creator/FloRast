@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Ejecuta qgis\tests\test_qgis.py con el Python y las bibliotecas de QGIS
 # (Windows). Uso: .\qgis\tests\run.ps1 <carpeta_con_florast> <capa.tif> <prueba> [opciones]
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)

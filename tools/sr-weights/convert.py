@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Convierte los pesos publicados de SEN2SRLite al formato de FloRast.
 
 Fuente: https://huggingface.co/tacofoundation/SEN2SR (licencia CC0-1.0),

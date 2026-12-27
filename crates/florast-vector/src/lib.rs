@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-vector`: la parte vectorial de FloRast, sin GDAL ni
 //! dependencias de C.
 //!

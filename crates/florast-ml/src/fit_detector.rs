@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! De rásteres RGB y etiquetas GeoJSON a un detector de objetos propio:
 //! ajusta una RetinaNet que ya sabe detectar (DeepForest, u otra entrenada
 //! con FloRast) a los objetos etiquetados.

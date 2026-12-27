@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Modelo de errores de FloRast.
 //!
 //! Cada variante lleva el contexto necesario para que el usuario final sepa

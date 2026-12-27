@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Índice temporal en disco: puntos agrupados por bloque de salida.
 //!
 //! Los puntos se juntan en un buffer de tamaño fijo. Cuando se llena, se

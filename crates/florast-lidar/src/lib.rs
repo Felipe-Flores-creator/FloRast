@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-lidar`: nubes de puntos LAS/LAZ → ráster, con memoria acotada.
 //!
 //! Una nube puede tener miles de millones de puntos en cualquier orden, y el

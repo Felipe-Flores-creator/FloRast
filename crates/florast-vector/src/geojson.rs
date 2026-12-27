@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Lectura de polígonos desde GeoJSON (RFC 7946), sin GDAL.
 //!
 //! Se aceptan un `FeatureCollection` o un `Feature` con geometrías `Polygon`,

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Memoria real (asignador instrumentado) del mosaico de archivos y de
 //! LAS/LAZ → ráster: no pasa del presupuesto más el margen documentado, y no
 //! crece con el número de archivos ni de puntos.

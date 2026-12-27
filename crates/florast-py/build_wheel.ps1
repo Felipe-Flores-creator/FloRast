@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 # Construye la wheel de FloRast (abi3, Python >= 3.10) con el trabajador del
 # modo aislado incluido.
 # Uso: .\crates\florast-py\build_wheel.ps1 -Maturin <maturin.exe> -Python <python.exe> -Out <carpeta>

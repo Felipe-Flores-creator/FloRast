@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! LAS/LAZ → ráster: mismo resultado que un cálculo directo en memoria, con
 //! cualquier límite, y limpieza tras errores y cancelación.
 

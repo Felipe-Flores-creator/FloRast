@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Random Forest para clasificar píxeles, en Rust puro.
 //!
 //! Sigue a Breiman (2001) con los detalles de scikit-learn: cada árbol se

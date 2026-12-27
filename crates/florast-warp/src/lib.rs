@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-warp`: reproyección por bloque de salida, remuestreo y mosaico.
 //!
 //! - [`Grid`]: grilla de salida (p. ej. UTM a 10 m que cubre una región).

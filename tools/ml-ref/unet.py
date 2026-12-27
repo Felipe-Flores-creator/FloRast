@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """U-Net de referencia en PyTorch, idéntica a `crates/florast-ml/src/unet.rs`.
 
 Mismos nombres de parámetros (`enc.l`, `dec.l`, `head`) para que los pesos

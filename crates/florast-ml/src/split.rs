@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! División train/val/test **espacialmente separada**.
 //!
 //! El ráster se parte en bloques cuadrados de `block` píxeles. Cada bloque

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Fugas de descriptores y de memoria reservada tras cientos de
 //! cancelaciones (prueba 6): handles del proceso (Windows) o descriptores
 //! abiertos (Linux) antes y después, con el motor en reposo.

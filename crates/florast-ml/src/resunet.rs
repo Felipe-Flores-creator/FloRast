@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! U-Net con encoder ResNet-18 o ResNet-34 (como `segmentation_models_pytorch`,
 //! pero con la ampliación exacta por repetición 2×2 de `unet.rs`).
 //!

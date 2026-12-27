@@ -1,0 +1,15 @@
+name: Idea
+description: Propose a feature or an improvement / Proponer una función o mejora
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to do? / ¿Qué necesita hacer?
+      description: The task and the data, rather than the solution. / La tarea y los datos, más que la solución.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today? / ¿Cómo lo hace hoy?

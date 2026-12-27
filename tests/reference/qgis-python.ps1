@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 # Ejecuta un script con el Python de QGIS (GDAL + NumPy) en Windows.
 # Uso: .\tests\reference\qgis-python.ps1 script.py args...
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)

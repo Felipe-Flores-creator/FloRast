@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Verificación de NDVI de FloRast contra NumPy/GDAL (Fase 1).
 
 Uso (con el Python de QGIS, que trae GDAL y NumPy):

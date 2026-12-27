@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Compara una salida de `ops_ref` (FloRast) con NumPy/GDAL.
 
 Uso (con el Python de QGIS: tests/reference/qgis-python.ps1):

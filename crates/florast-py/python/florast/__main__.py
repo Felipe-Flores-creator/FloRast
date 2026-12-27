@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Órdenes de FloRast para la terminal: ``python -m florast --help``."""
 
 import argparse

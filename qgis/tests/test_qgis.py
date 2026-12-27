@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Pruebas de estabilidad dentro de QGIS (aplicación con interfaz real).
 
 Uso (Windows): qgis\\tests\\run.ps1 <carpeta_con_florast> <capa.tif> <prueba> [opciones]

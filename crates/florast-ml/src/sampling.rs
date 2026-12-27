@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Muestra de píxeles etiquetados para los modelos clásicos.
 //!
 //! - **Cada píxel, una vez.** Se recorren los bloques de la división

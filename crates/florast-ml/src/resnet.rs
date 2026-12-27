@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! ResNet (torchvision) en burn: ResNet-18/34 (bloque básico) y ResNet-50
 //! (cuello de botella, v1.5: el paso 2 va en la convolución 3×3).
 //!

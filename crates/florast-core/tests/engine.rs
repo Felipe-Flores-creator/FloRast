@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Pruebas del motor: exactitud con cualquier bloque/hilos, cancelación,
 //! errores y panics. Usan fuentes y destinos en memoria.
 

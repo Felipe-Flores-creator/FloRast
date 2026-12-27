@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Fusión: NDVI con la función de la Fase 1 (copia ambas bandas a `f64` del
 //! tamaño del bloque) frente al grafo fusionado (Fase 3, fila por fila).
 //!

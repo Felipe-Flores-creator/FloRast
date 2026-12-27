@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 // Prueba desechable de Fase 0: proj-core 0.13.1 y proj4rs 0.3.1 frente a PROJ (pyproj).
 // Escribe CSV: lon,lat y, para cada librería, WGS84→32719, WGS84→32718,
 // 32718→32719 (desde sus propias coordenadas 32718) y 32719→WGS84 (ida y vuelta).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Instalación del proveedor criptográfico de rustls.
 //!
 //! `reqwest` se compila con `rustls-no-provider` para no arrastrar

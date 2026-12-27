@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Memoria real (asignador instrumentado) de la superresolución: no pasa del
 //! presupuesto más el margen documentado, y no crece con la imagen.
 //!

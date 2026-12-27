@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Compara la U-Net de FloRast (burn, Flex) con la misma red en PyTorch.
 //!
 //! La referencia la genera `tools/ml-ref/make_ref.py` en CI; la carpeta se

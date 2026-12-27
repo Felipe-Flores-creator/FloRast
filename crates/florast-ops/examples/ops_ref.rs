@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Ejecuta una operación del grafo sobre una ventana de COG (locales o
 //! remotos) para compararla con NumPy/GDAL (`tests/reference/compare_ops.py`).
 //!

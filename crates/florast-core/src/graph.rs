@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Grafo diferido de operaciones ráster.
 //!
 //! Un [`Raster`] describe un cálculo; declararlo no lee ni calcula nada.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Prueba de límite estricto de memoria en Windows (equivalente de la prueba de
 cgroup): ejecuta `memtest` dentro de un Job Object con límite de memoria por
 proceso (JOB_OBJECT_LIMIT_PROCESS_MEMORY, memoria comprometida) y comprueba

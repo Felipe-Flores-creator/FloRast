@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-sr`: superresolución de Sentinel-2 con aprendizaje automático.
 //!
 //! Tres productos:

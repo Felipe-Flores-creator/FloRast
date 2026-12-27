@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Servidor HTTP/1.1 mínimo para inyectar fallos de red: sirve un archivo con
 //! lecturas parciales (`Range`) y puede cortar o colgar las respuestas de los
 //! rangos que empiezan después de `fault_from` (la zona de teselas).

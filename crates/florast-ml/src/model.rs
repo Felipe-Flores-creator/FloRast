@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Modelo de segmentación genérico: una red burn ([`SegNet`]) con su forma
 //! y su dispositivo. Carga y guarda safetensors con nombres de PyTorch,
 //! infiere ([`Segmenter`]) y se entrena con [`crate::train`].

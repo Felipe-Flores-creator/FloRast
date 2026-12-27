@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Algoritmo "Estadísticas zonales (memoria acotada)" de FloRast dentro de
 QGIS, frente al algoritmo nativo de QGIS (`native:zonalstatisticsfb`).
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-core`: núcleo de FloRast.
 //!
 //! Tipos ráster ([`RasterSpec`], [`ChunkGrid`], [`BlockData`]), modelo de

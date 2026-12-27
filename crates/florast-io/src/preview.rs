@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Imagen para mostrar en pantalla, por teselas (la usa el panel de
 //! etiquetado). No sirve para medir: los valores van estirados a 8 bits.
 //!

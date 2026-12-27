@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Estadísticas zonales y máscara de polígonos de punta a punta: COG
 //! sintético en disco → motor con presupuesto chico → CSV, comparado contra
 //! un cálculo directo píxel por píxel.

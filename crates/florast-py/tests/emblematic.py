@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Caso emblemático desde Python (criterio de aceptación de la Fase 4,
 cerrado en la Fase 5).
 

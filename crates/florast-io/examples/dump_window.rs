@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Lee una ventana de un GeoTIFF con FloRast y la escribe en crudo (bandas
 //! seguidas, fila-mayor) para compararla con otra herramienta.
 //!

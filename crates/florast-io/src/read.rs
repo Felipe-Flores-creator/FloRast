@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Lectura de COG como [`BlockSource`].
 //!
 //! - `plan` (hilo coordinador, sin E/S) busca en la caché del motor las

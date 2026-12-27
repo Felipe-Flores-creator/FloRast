@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Vista por teselas (`Preview`): con y sin overviews.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]

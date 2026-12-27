@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Operaciones focales: pendiente y orientación (Horn, como `gdaldem`) y
 //! estadísticas en ventana móvil.
 //!

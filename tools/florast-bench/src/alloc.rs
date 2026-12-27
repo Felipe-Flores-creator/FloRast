@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Asignador global instrumentado: bytes vivos y pico.
 //!
 //! Uso en un binario o prueba:

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Mosaico de archivos: varios GeoTIFF/COG → un COG, con memoria acotada.
 //!
 //! Los archivos pueden tener distinto CRS, resolución, origen y valor sin

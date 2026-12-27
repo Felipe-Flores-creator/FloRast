@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Token de cancelación compartido por todas las etapas.
 
 use tokio_util::sync::{CancellationToken, WaitForCancellationFuture};

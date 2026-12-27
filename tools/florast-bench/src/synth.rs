@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Datos sintéticos para pruebas de memoria y rendimiento.
 //!
 //! Bandas `u16` con textura (relieve suave + ruido) para que Deflate

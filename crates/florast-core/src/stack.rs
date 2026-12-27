@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Pila de fuentes leída por etapas.
 //!
 //! [`Stack`] presenta N fuentes de la misma grilla como una sola, con las

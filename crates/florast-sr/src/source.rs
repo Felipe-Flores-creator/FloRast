@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Superresolución como fuente de bloques.
 //!
 //! Para cada bloque de salida se lee la ventana de origen que lo cubre más

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Exactitud de la reproyección UTM → UTM muy lejos del meridiano central.
 //!
 //! Puntos reales: copas del subconjunto NEON (Zenodo 15420565) que se guardaron

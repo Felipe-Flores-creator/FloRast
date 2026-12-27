@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Segmentar un ráster completo a un COG: abrir la entrada, cargar el
 //! modelo (sus metadatos dicen bandas, normalización y clases), y escribir
 //! la salida por bloques con el motor.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Genera la referencia de scikit-learn para `crates/florast-ml/tests/sklearn_ref.rs`.
 
 Uso: python make_sklearn_ref.py <carpeta>

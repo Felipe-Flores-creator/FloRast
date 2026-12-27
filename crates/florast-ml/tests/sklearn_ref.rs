@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Random Forest contra scikit-learn (`tools/ml-ref/make_sklearn_ref.py`).
 //! Usa la carpeta `FLORAST_SK_REF`; sin la variable no hace nada.
 #![cfg(feature = "classic")]

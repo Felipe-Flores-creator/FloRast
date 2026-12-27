@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-stac`: búsqueda STAC mínima.
 //!
 //! Solo lo que FloRast necesita: `POST /search` de la API STAC con

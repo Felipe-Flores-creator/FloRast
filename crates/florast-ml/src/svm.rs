@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Máquina de vectores de soporte (SVM) para clasificar píxeles, en Rust puro.
 //!
 //! Una clase contra el resto, con SMO y elección del par de segundo orden

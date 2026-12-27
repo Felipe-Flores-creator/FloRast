@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Máscara de polígonos como fuente de bloques.
 
 use std::sync::Arc;

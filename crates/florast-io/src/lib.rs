@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-io`: E/S ráster nativa de la nube para FloRast.
 //!
 //! - [`CogSource`]: lectura de COG local o remoto (HTTP(S)) como fuente de bloques.

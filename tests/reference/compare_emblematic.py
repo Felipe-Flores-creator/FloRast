@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Referencia independiente del caso emblemático (GDAL + numpy).
 
 Uso (Python de QGIS): compare_emblematic.py <salida_florast.tif>

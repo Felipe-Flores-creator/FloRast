@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Muestra la especificación de un COG (local o remoto) y lee su primera tesela.
 //!
 //! Uso: `cargo run -p florast-io --example cog_info -- <url-o-ruta>`

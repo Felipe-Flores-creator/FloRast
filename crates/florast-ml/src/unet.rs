@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! U-Net en burn (backend Flex, Rust puro en CPU).
 //!
 //! Arquitectura (la misma de `tools/ml-ref/unet.py`, con los mismos nombres

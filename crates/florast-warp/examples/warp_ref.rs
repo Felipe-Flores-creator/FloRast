@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Reproyecta (y mosaiquea) COG a una grilla explícita, para compararlo con
 //! `gdalwarp` sobre la misma grilla (`tests/reference/compare_warp.py`).
 //!

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Estadísticas zonales por polígono, por bloques y con memoria acotada.
 //!
 //! Diseño (ver `docs/DESIGN.md` §10 octies): el trabajo es un `MapJob`

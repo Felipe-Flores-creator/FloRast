@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Lector protegido: ninguna petición de bytes puede pasar del final del
 //! archivo ni de un tope fijo.
 //!

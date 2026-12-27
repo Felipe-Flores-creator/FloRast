@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Entrena una U-Net de segmentación (simple, o con encoder ResNet-18/34
 //! partiendo de pesos preentrenados de torchvision) con rásteres reales y etiquetas
 //! GeoJSON, la evalúa en imágenes de prueba que no vio, y la compara con una

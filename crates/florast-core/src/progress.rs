@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Progreso con frecuencia limitada.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};

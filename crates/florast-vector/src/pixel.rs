@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Polígonos en coordenadas de píxel de un ráster y su rasterizado por
 //! bloques.
 //!

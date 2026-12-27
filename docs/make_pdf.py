@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Genera docs/FloRast_y_GDAL.pdf (explicativo, en español).
 
 Uso: python docs/make_pdf.py docs/FloRast_y_GDAL.pdf  (necesita reportlab y las fuentes

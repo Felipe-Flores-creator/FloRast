@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Composición temporal de un índice espectral a partir de un catálogo STAC:
 //! el caso emblemático de FloRast como función de biblioteca.
 //!

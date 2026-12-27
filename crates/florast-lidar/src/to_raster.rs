@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Trabajo "nubes de puntos → COG".
 
 use std::path::{Path, PathBuf};

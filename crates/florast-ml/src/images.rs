@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Imágenes con sus etiquetas: abrirlas y revisarlas antes de entrenar.
 //! Lo comparten todos los modelos; no necesita redes neuronales.
 

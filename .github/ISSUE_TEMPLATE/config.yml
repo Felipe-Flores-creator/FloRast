@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security / Seguridad
+    url: https://github.com/Felipe-Flores-creator/FloRast/blob/main/SECURITY.md
+    about: Report vulnerabilities privately / Informe las vulnerabilidades en privado

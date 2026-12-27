@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Tipos de dato de píxel soportados.
 
 use ndarray::{Array3, ArrayView3, ArrayViewMut3};

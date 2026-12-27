@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Índices espectrales como expresiones del grafo (se fusionan en un solo
 //! recorrido por bloque).
 

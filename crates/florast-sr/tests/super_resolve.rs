@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Superresolución de archivos: coherencia con el dato original, sin dato,
 //! independencia del bloque y del recorte, y errores.
 

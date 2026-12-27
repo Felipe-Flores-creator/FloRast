@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Variables de cada píxel para los modelos clásicos (Random Forest, SVM).
 //!
 //! Se calculan sobre los valores **originales** del ráster, y con la misma

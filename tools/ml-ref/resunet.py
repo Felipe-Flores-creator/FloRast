@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """U-Net con encoder ResNet de referencia, idéntica a `crates/florast-ml/src/resunet.rs`.
 
 El encoder es `torchvision.models.resnet18/34` sin `avgpool` ni `fc`, con

@@ -204,7 +204,8 @@ La guía de uso, la comparación con GDAL y la licencia también están en ingl�
 
 El repositorio es público y recibe aportes de código: haga un *fork*, cree una rama y abra un *pull
 request* contra `main`. Para errores e ideas, un [issue](https://github.com/Felipe-Flores-creator/FloRast/issues).
-Los pasos y las condiciones están en [CONTRIBUTING.md](CONTRIBUTING.md).
+Los pasos y las condiciones están en [CONTRIBUTING.md](CONTRIBUTING.md); quién decide, en
+[GOVERNANCE.es.md](GOVERNANCE.es.md); y el trato que se espera, en el [código de conducta](CODE_OF_CONDUCT.es.md).
 
 ## Autor y soporte
 

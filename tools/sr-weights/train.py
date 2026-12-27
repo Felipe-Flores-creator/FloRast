@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Reentrena las redes de 5 y 10 m de FloRast con escenas reales de Sentinel-2.
 
 Cada escena se baja con FloRast (super_resolve a 10 m: las bandas de 10 m originales y las de 20 m

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Metadatos de un modelo guardados dentro de su archivo safetensors.
 //!
 //! El formato safetensors empieza con 8 bytes (largo `n` de la cabecera, en

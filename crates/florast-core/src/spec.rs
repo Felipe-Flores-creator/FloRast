@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Descripción de un ráster: dimensiones, tipo, georreferencia.
 
 use crate::dtype::DType;

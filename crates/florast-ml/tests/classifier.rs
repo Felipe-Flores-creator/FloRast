@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Modelos clásicos de punta a punta, con archivos: COG y GeoJSON →
 //! `fit_classifier` → `.safetensors` → `prepare_segment` → COG.
 #![cfg(feature = "classic")]

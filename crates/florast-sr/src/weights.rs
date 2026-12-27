@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Lectura de pesos en formato safetensors (solo tensores `F32`).
 //!
 //! El formato es: 8 bytes con el largo de la cabecera (little-endian), la

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Escritura de COG en streaming, como [`BlockSink`], con escritura atómica.
 //!
 //! Estructura del archivo (la que exige `validate_cloud_optimized_geotiff.py`

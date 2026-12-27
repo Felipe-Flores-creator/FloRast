@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Ventanas y grilla de bloques.
 
 use crate::error::{FloRastError, Result};

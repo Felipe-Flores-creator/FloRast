@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Acceso al pool de cómputo desde código asíncrono.
 //!
 //! Una tarea de E/S (tokio) que necesita cálculo (p. ej. descomprimir una

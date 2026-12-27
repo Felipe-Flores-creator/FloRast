@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Pruebas del warp y del mosaico sin red: invariancia ante el tamaño de
 //! bloque y los hilos (incluida la ventana de origen planificada) e
 //! identidades exactas.

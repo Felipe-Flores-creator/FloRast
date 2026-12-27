@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Transformaciones entre CRS (sobre `proj-core`).
 
 use florast_core::{Crs, FloRastError, Result};

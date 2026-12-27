@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! De rásteres y etiquetas GeoJSON a un modelo de segmentación listo para
 //! usar: abre los archivos, arma los chips y su división espacial, calcula la
 //! normalización, entrena ([`crate::train()`]), guarda el mejor modelo y lo

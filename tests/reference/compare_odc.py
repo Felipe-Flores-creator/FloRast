@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Compara el caso emblemático de FloRast con odc-stac.
 
 Uso (un entorno con `odc-stac`, `pystac-client`, `rasterio`):

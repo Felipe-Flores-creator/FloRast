@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Pruebas de las operaciones: semántica de reductores y reclasificación
 //! (valores de NumPy) y cancelación dentro de un focal pesado.
 

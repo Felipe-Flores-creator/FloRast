@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Inyección de fallos (prueba 8): HTTP truncado o colgado a mitad de una
 //! respuesta, y destino sin permiso de escritura. Siempre un error claro, sin
 //! salidas parciales, y la cancelación sigue respondiendo en < 1 s.

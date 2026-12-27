@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Detección de objetos con cajas: la geometría de RetinaNet tal como la hace
 //! torchvision (y por lo tanto DeepForest), en Rust puro y sin red neuronal.
 //!

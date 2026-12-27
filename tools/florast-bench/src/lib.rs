@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Herramientas de medición de FloRast (no se publican).
 //!
 //! - [`alloc::CountingAlloc`]: asignador global que cuenta bytes vivos y pico.

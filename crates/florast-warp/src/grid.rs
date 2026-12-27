@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Grillas de salida.
 
 use florast_core::{Affine, Crs, FloRastError, RasterSpec, Result};

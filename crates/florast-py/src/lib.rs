@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-py`: bindings de Python de FloRast (módulo nativo
 //! `florast._florast`; la API pública está en el paquete `florast`).
 //!

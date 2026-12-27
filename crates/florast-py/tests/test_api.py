@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Pruebas de los bindings de Python (sin dependencias fuera de la stdlib).
 
 Uso: python -I -X utf8 tests/test_api.py [carpeta_con_florast]

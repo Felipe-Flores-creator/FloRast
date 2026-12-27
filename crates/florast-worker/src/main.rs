@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! `florast-worker`: trabajador de FloRast en un proceso separado (modo
 //! aislado, ver `docs/DESIGN.md` §5.6).
 //!

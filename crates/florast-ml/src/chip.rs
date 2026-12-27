@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Lectura de un chip dentro del presupuesto de memoria del motor.
 //!
 //! Antes de leer se reserva todo lo que el chip necesita: la carga de la

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Compara `florast.mosaic` con `gdalwarp` y `florast.lidar_to_raster` con PDAL.
 
 Uso: .\\tests\\reference\\qgis-python.ps1 tests\\reference\\compare_mosaic_lidar.py CARPETA_CON_FLORAST CARPETA_TEMPORAL [nube.las ...]

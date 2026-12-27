@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+// SPDX-License-Identifier: MIT
+
 //! Prueba de memoria (prueba 7 de `prompt_florast.md`): NDVI sobre datos
 //! sintéticos mucho mayores que el presupuesto, midiendo el heap real con un
 //! asignador instrumentado.

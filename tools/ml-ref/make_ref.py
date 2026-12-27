@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Felipe Flores Cuadra
+# SPDX-License-Identifier: MIT
 """Genera la referencia PyTorch para la prueba `crates/florast-ml/tests/torch_ref.rs`.
 
 Uso: python make_ref.py <carpeta>
