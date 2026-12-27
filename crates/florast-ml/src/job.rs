@@ -11,7 +11,7 @@ use florast_io::{CogOptions, CogSource, CogWriter, StoreOptions};
 use ndarray::{Array3, ArrayView3};
 
 use crate::classify::PixelClassification;
-use crate::fit_classifier::{RANDOM_FOREST, load_forest};
+use crate::fit_classifier::{RANDOM_FOREST, SVM, load_classic};
 use crate::modelfile::ModelInfo;
 #[cfg(feature = "nn")]
 use crate::resunet::{ResUNetConfig, ResUNetModel};
@@ -125,7 +125,7 @@ fn pixels(
             info.arch
         )));
     }
-    let model = Arc::new(load_forest(info, &req.model)?);
+    let model = load_classic(info, &req.model)?;
     let features = info
         .classic
         .as_ref()
@@ -210,7 +210,7 @@ pub fn prepare(req: &SegmentRequest, p: &mut Prepare<'_>) -> Result<MapJob> {
     } else {
         SegmentOutput::Classes
     };
-    let source = if info.arch == RANDOM_FOREST {
+    let source = if [RANDOM_FOREST, SVM].contains(&info.arch.as_str()) {
         pixels(req, &info, output, memory, p)?
     } else {
         tiles(req, &info, output, memory, p)?

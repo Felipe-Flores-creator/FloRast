@@ -442,9 +442,30 @@ class GeoIA(unittest.TestCase):
             with self.assertRaises(florast.InvalidInputError):
                 florast.train_classifier(images, model, **opts).result()
             for bad in [dict(model="svn"), dict(unlabeled="x"), dict(indices=["ndvi"]),
-                        dict(indices=[(0, 1)])]:
+                        dict(indices=[(0, 1)]), dict(c=1.0), dict(model="svm", trees=5),
+                        dict(model="svm", kernel="poly"),
+                        dict(model="svm", kernel="linear", gamma=0.1)]:
                 with self.assertRaises(ValueError):
                     florast.train_classifier(images, model, **bad)
+
+    def test_svm_then_segment(self):
+        with tempfile.TemporaryDirectory() as d:
+            engine = florast.Engine(memory_mib=256)
+            images = [(*self._field(d, s, i), s) for i, s in enumerate(["train", "val", "test"])]
+            for kernel in ("rbf", "linear"):
+                model = os.path.join(d, kernel + ".safetensors")
+                r = florast.train_classifier(images, model, model="svm", kernel=kernel,
+                                             class_property="tipo", unlabeled="background",
+                                             samples_per_class=300, engine=engine).result()
+                self.assertGreater(r["test"]["claro"]["iou"], 0.9)
+                self.assertEqual((r["warnings"], r["importance"]), ([], {}))
+                info = florast.model_info(model)
+                self.assertEqual((info["arch"], info["params"]["kernel"]), ("svm", kernel))
+                self.assertEqual(info["params"]["c"], 1.0)
+                out = os.path.join(d, kernel + ".tif")
+                florast.segment(images[2][0], model, out, probabilities=True,
+                                engine=engine).result()
+                self.assertTrue(os.path.exists(out))
 
     def test_classifier_cancel(self):
         with tempfile.TemporaryDirectory() as d:

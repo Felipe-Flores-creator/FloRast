@@ -17,6 +17,7 @@ use ndarray::{Array3, ArrayView1};
 use crate::features::{FeatureSet, Missing};
 use crate::forest::{Forest, argmax};
 use crate::segment::{NODATA_CLASS, SegmentOutput};
+use crate::svm::Svm;
 
 /// Un modelo que clasifica un píxel a partir de sus variables.
 pub trait PixelModel: Send + Sync {
@@ -24,8 +25,28 @@ pub trait PixelModel: Send + Sync {
     fn features(&self) -> usize;
     /// Clases de salida.
     fn classes(&self) -> usize;
-    /// Probabilidad de cada clase, en `out`.
+    /// Probabilidad de cada clase, en `out`; gana la mayor. Si el modelo no
+    /// tiene probabilidades, un puntaje.
     fn predict(&self, x: ArrayView1<'_, f32>, out: &mut [f64]);
+    /// Si [`PixelModel::predict`] da probabilidades.
+    fn has_probabilities(&self) -> bool {
+        true
+    }
+}
+
+impl PixelModel for Svm {
+    fn features(&self) -> usize {
+        Svm::features(self)
+    }
+    fn classes(&self) -> usize {
+        Svm::classes(self)
+    }
+    fn predict(&self, x: ArrayView1<'_, f32>, out: &mut [f64]) {
+        Svm::predict(self, x, out);
+    }
+    fn has_probabilities(&self) -> bool {
+        Svm::has_probabilities(self)
+    }
 }
 
 impl PixelModel for Forest {
@@ -82,6 +103,13 @@ impl PixelClassification {
                 model.features(),
                 features.len()
             )));
+        }
+        if output == SegmentOutput::Probabilities && !model.has_probabilities() {
+            return Err(FloRastError::InvalidInput(
+                "este modelo no tiene probabilidades: se ajustan con la validación. Entrénelo \
+                 con `val_fraction` mayor que 0 o con imágenes de validación"
+                    .into(),
+            ));
         }
         let (bands, dtype, nodata) = match output {
             SegmentOutput::Classes => (1, DType::U8, f64::from(NODATA_CLASS)),

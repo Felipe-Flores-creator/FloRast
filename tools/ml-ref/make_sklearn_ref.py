@@ -3,6 +3,8 @@
 Uso: python make_sklearn_ref.py <carpeta>
 Entrena un Random Forest de scikit-learn, lo guarda en el formato de FloRast y deja sus
 probabilidades (f64) para compararlas, además de la exactitud con varias semillas.
+De la SVM (RBF y lineal, una clase contra el resto) deja la función de decisión: el problema
+tiene una sola solución, así que FloRast debe llegar a la misma.
 """
 
 import json
@@ -13,6 +15,9 @@ import numpy as np
 import sklearn
 from safetensors.numpy import save_file
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.multiclass import OneVsRestClassifier
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
 
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
@@ -68,8 +73,20 @@ for seed in range(5):
 f = RandomForestClassifier(100, min_samples_leaf=7, random_state=0, n_jobs=-1).fit(x, y)
 export(f, out / "forest.safetensors")
 f.predict_proba(xt).astype("<f8").tofile(out / "forest_proba.bin")
-for name, a, kind in [("x", x, "<f4"), ("y", y, "u1"), ("xt", xt, "<f4"), ("yt", yt, "u1")]:
+SVM_N = 1500
+scaler = StandardScaler().fit(x[:SVM_N].astype("float64"))
+z, zt = (scaler.transform(v.astype("float64")) for v in (x[:SVM_N], xt))
+# Para la lineal, clases que sí se separan con planos (las otras quedarían todas empatadas).
+rng = np.random.default_rng(2)
+yl = np.where(rng.random(len(x)) < 0.05, rng.integers(0, CLASSES, len(x)), x[:, :CLASSES].argmax(1))
+yl = yl.astype("uint8")
+for kernel, target in (("rbf", y), ("linear", yl)):
+    svc = SVC(kernel=kernel, C=2.0, gamma=1 / P, tol=1e-4, max_iter=1_000_000)
+    m = OneVsRestClassifier(svc).fit(z, target[:SVM_N])
+    m.decision_function(zt).astype("<f8").tofile(out / f"svm_{kernel}.bin")
+    print("SVM", kernel, "exactitud en su muestra", float(m.score(z, target[:SVM_N])))
+for name, a, kind in [("x", x, "<f4"), ("y", y, "u1"), ("yl", yl, "u1"), ("xt", xt, "<f4"), ("yt", yt, "u1")]:
     a.astype(kind).tofile(out / f"{name}.bin")
 (out / "sklearn.json").write_text(json.dumps(
-    {"features": P, "classes": CLASSES, "accuracy": scores, "version": sklearn.__version__}))
+    {"features": P, "classes": CLASSES, "accuracy": scores, "svm_samples": SVM_N, "version": sklearn.__version__}))
 print("scikit-learn", sklearn.__version__, "exactitud", scores)

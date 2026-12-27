@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use florast_core::{CancelToken, ComputePool, MemoryBudget};
-use florast_ml::{Forest, ForestOptions, ModelInfo, SampleSet, load_forest};
+use florast_ml::{Forest, ForestOptions, ModelInfo, SampleSet, Svm, SvmOptions, load_forest};
 use ndarray::Array2;
 
 fn dir() -> Option<PathBuf> {
@@ -142,4 +142,70 @@ fn training_is_as_good() {
         (mean(&ours) - mean(&theirs)).abs() < 0.01,
         "{ours:?} {theirs:?}"
     );
+}
+
+#[test]
+fn svm_reaches_the_same_solution() {
+    let Some(d) = dir() else { return };
+    let info: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(d.join("sklearn.json")).unwrap()).unwrap();
+    let number = |k: &str| info[k].as_u64().unwrap() as usize;
+    let (p, k, n) = (number("features"), number("classes"), number("svm_samples"));
+    let budget = MemoryBudget::new(512 << 20);
+    let x = table(d.join("x.bin"), p);
+    let xt = table(d.join("xt.bin"), p);
+    for (rbf, name, y) in [(true, "rbf", "y.bin"), (false, "linear", "yl.bin")] {
+        let sample = SampleSet::from_parts(
+            Array2::from_shape_fn((n, p), |i| x[i]),
+            std::fs::read(d.join(y)).unwrap()[..n].to_vec(),
+            budget.try_reserve(0).unwrap(),
+        );
+        let o = SvmOptions {
+            rbf,
+            c: 2.0,
+            gamma: None,
+            tolerance: 1e-4,
+            class_weights: None,
+        };
+        let (m, slow) = futures::executor::block_on(Svm::train(
+            &sample,
+            k,
+            &o,
+            &ComputePool::inline(),
+            1,
+            &budget,
+            &CancelToken::new(),
+            &|_, _| {},
+        ))
+        .unwrap();
+        assert!(slow.is_empty(), "{name}: {slow:?}");
+        let b = std::fs::read(d.join(format!("svm_{name}.bin"))).unwrap();
+        let want: Vec<f64> = b
+            .as_chunks()
+            .0
+            .iter()
+            .map(|c| f64::from_le_bytes(*c))
+            .collect();
+        assert_eq!(want.len(), xt.nrows() * k);
+        let (mut worst, mut other) = (0.0f64, 0);
+        let mut got = vec![0.0; k];
+        let start = std::time::Instant::now();
+        for (r, want) in xt.outer_iter().zip(want.chunks(k)) {
+            m.predict(r, &mut got);
+            for (a, b) in got.iter().zip(want) {
+                worst = worst.max((a - b).abs());
+            }
+            let top = |v: &[f64]| (0..k).fold(0, |m, i| if v[i] > v[m] { i } else { m });
+            other += usize::from(top(&got) != top(want));
+        }
+        report(&format!(
+            "SVM {name} contra scikit-learn: diferencia máxima {worst:.1e}, {other} de {} píxeles \
+             con otra clase; {} vectores, {:.2} µs por píxel en un hilo",
+            xt.nrows(),
+            m.support(),
+            start.elapsed().as_secs_f64() * 1e6 / xt.nrows() as f64
+        ));
+        assert!(worst < 2e-3, "{name}: {worst}");
+        assert!(other * 500 <= xt.nrows(), "{name}: {other}");
+    }
 }

@@ -25,8 +25,8 @@ const MAX_HEADER: u64 = 16 * 1024 * 1024;
 pub struct ModelInfo {
     /// Arquitectura: `"unet"` (U-Net simple, usa `base` y `depth`),
     /// `"resunet"` (U-Net con encoder ResNet, usa `resnet`), `"retinanet"`
-    /// (detector de cajas, usa `min_size`) o `"random_forest"` (usa
-    /// `classic`).
+    /// (detector de cajas, usa `min_size`) o `"random_forest"` y
+    /// `"svm"` (usan `classic`).
     pub arch: String,
     /// Versión del formato de metadatos (hoy 1).
     pub version: u32,
@@ -115,7 +115,7 @@ impl ModelInfo {
         match (self.arch.as_str(), self.resnet) {
             ("unet", _) => {}
             ("retinanet", _) => {}
-            ("random_forest", _) => match &self.classic {
+            ("random_forest" | "svm", _) => match &self.classic {
                 Some(c) if c.features.bands() == self.in_channels => {}
                 _ => return Err("no describe las variables de sus bandas".into()),
             },

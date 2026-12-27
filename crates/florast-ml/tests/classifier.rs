@@ -13,8 +13,9 @@ use florast_core::{
 };
 use florast_io::{CogOptions, CogSource, CogWriter, StoreOptions};
 use florast_ml::{
-    ClassifierOptions, ClassifierReport, Confusion, Feature, FitImage, FitResources, ForestOptions,
-    ModelInfo, NODATA_CLASS, SegmentRequest, Split, Unlabeled, fit_classifier, prepare_segment,
+    ClassicModel, ClassifierOptions, ClassifierReport, Confusion, Feature, FitImage, FitResources,
+    ForestOptions, ModelInfo, NODATA_CLASS, SegmentRequest, Split, SvmOptions, Unlabeled,
+    fit_classifier, prepare_segment,
 };
 use futures::future::BoxFuture;
 use ndarray::Array3;
@@ -140,13 +141,14 @@ fn write_labels(path: &Path) {
 
 fn options() -> ClassifierOptions {
     ClassifierOptions {
-        forest: ForestOptions {
+        model: ClassicModel::Forest(ForestOptions {
             trees: 25,
             max_depth: None,
             min_leaf: 1,
             class_weights: None,
             seed: 3,
-        },
+        }),
+        seed: 3,
         class_property: Some("clase".into()),
         unlabeled: Unlabeled::Ignore,
         extra: vec![Feature::Index { a: 1, b: 0 }, Feature::Index { a: 2, b: 0 }],
@@ -358,4 +360,61 @@ fn whole_images_and_background() {
     // Se mide la imagen entera menos las 5 filas sin dato.
     let val: u64 = r.val.unwrap().iter().map(|m| m.support).sum();
     assert_eq!(val, (W * (H - 5)) as u64);
+}
+
+#[test]
+fn svm_files_to_model_to_map() {
+    let d = Dir::new("clasico-svm");
+    let e = engine(3);
+    write_scene(&e, &d.at("escena.tif"));
+    write_labels(&d.at("clases.geojson"));
+    for rbf in [true, false] {
+        let mut o = ClassifierOptions {
+            model: ClassicModel::Svm(SvmOptions {
+                rbf,
+                c: 1.0,
+                gamma: None,
+                tolerance: 1e-3,
+                class_weights: None,
+            }),
+            samples_per_class: 150,
+            radii: vec![],
+            val_fraction: 0.2,
+            ..options()
+        };
+        let r = fit(&e, &d, "m.safetensors", &o).unwrap();
+        assert_eq!((r.info.arch.as_str(), r.importance.len()), ("svm", 0));
+        assert_eq!(r.warnings, Vec::<String>::new());
+        assert!(r.val.is_some());
+        let test = r.test.unwrap();
+        assert!(test.iter().all(|m| m.iou.unwrap() > 0.9), "{rbf} {test:?}");
+        let BlockData::U8(map) = segment(&e, &d, "m.safetensors", "mapa.tif", false).unwrap()
+        else {
+            unreachable!("se esperaban clases u8")
+        };
+        let mut all = Confusion::new(3);
+        for ((_, row, col), k) in map.indexed_iter().filter(|(_, k)| **k != NODATA_CLASS) {
+            all.add([truth(row, col)], [*k]);
+        }
+        assert_eq!(all.total(), (W * (H - 5)) as u64);
+        assert!(all.accuracy().unwrap() > 0.95, "{rbf} {:?}", all.accuracy());
+        let BlockData::F32(p) = segment(&e, &d, "m.safetensors", "prob.tif", true).unwrap() else {
+            unreachable!("se esperaban probabilidades f32")
+        };
+        for ((_, row, col), k) in map.indexed_iter().filter(|(_, k)| **k != NODATA_CLASS) {
+            let v = [0, 1, 2].map(|k| p[[k, row, col]]);
+            assert!((v.iter().sum::<f32>() - 1.0).abs() < 1e-5);
+            assert!(v.iter().all(|x| *x <= v[*k as usize]));
+        }
+
+        // Sin validación hay clases, pero no probabilidades, y lo dice.
+        o.val_fraction = 0.0;
+        let r = fit(&e, &d, "sin.safetensors", &o).unwrap();
+        assert!(r.warnings.iter().any(|w| w.contains("probabilidades")));
+        segment(&e, &d, "sin.safetensors", "mapa2.tif", false).unwrap();
+        let err = segment(&e, &d, "sin.safetensors", "prob2.tif", true).unwrap_err();
+        assert!(err.to_string().contains("val_fraction"), "{err}");
+    }
+    e.tile_cache().clear();
+    assert_eq!(e.memory_budget().used(), 0);
 }

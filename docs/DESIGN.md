@@ -1262,3 +1262,26 @@ probará en la Fase 2, de punta a punta.
 sin contar lectura ni texturas. Es más que los 7–17 min estimados.
 
 **No verificado:** el tiempo real en un ortomosaico con varios hilos, y datos reales (Fase 4).
+
+### Fase 3: SVM (2026-12-26)
+
+- `svm.rs`: SMO con par de segundo orden (el de libsvm), una clase contra el resto, kernel lineal y RBF. Las clases
+  comparten una caché de filas del kernel de tamaño fijo (hasta 256 MiB; menos si el presupuesto no alcanza). Con dos
+  clases se resuelve un solo problema. La lineal se guarda como un peso por variable, sin vectores.
+- Probabilidades: softmax con una sola escala, ajustada con hasta 1 000 píxeles de validación por clase, ponderados
+  por los que había. Sin validación el modelo da clases, y pedir probabilidades es un error que dice cómo resolverlo.
+- `ClassifierOptions.model` elige entre `ClassicModel::Forest` y `ClassicModel::Svm`. En Python: `model="svm"`, `kernel`,
+  `c`, `gamma`. Las opciones del otro modelo dan error.
+- Tope de pasos por clase (200 por píxel de la muestra, mínimo un millón) con aviso si no convergió. libsvm no lo
+  tiene por defecto: con tolerancia 1e-5 y kernel lineal, el generador de la referencia no terminó en 15 minutos.
+
+**Pruebas en el PC (sintéticas, sin optimizar, scikit-learn 1.9.1):** 52 unitarias y 5 de punta a punta. Contra
+`OneVsRestClassifier(SVC)`, tolerancia 1e-4, 1 500 píxeles de muestra y 4 000 de prueba:
+
+| Kernel | Diferencia máxima de la función de decisión | Píxeles con otra clase |
+|---|---|---|
+| RBF | 1,9e-4 | 0 de 4 000 |
+| Lineal | 1,6e-3 | 2 de 4 000 |
+
+**No verificado:** las pruebas de Python de la SVM y su tiempo por píxel optimizado (los mide la CI), la memoria real y
+los datos reales (Fase 4). Nyström sigue pendiente de esa medida.

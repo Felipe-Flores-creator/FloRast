@@ -1050,9 +1050,10 @@ fn model_info<'py>(py: Python<'py>, model: PathBuf) -> PyResult<Bound<'py, PyDic
             d.set_item("features", PyList::new(py, names)?)?;
             let params = PyDict::new(py);
             for (k, v) in &c.params {
-                params.set_item(k, v.as_f64().filter(|_| !v.is_u64()))?;
-                if let Some(n) = v.as_u64() {
-                    params.set_item(k, n)?;
+                match (v.as_u64(), v.as_str()) {
+                    (Some(n), _) => params.set_item(k, n)?,
+                    (_, Some(s)) => params.set_item(k, s)?,
+                    _ => params.set_item(k, v.as_f64())?,
                 }
             }
             d.set_item("params", params)?;
@@ -1792,7 +1793,79 @@ impl PixelIndex {
     }
 }
 
-/// Entrena un clasificador de píxeles (Random Forest) con sus propias
+/// Modelo de `train_classifier`: las opciones del otro modelo son un error.
+#[allow(clippy::too_many_arguments)]
+fn classic_model(
+    model: &str,
+    trees: Option<usize>,
+    max_depth: Option<usize>,
+    min_leaf: Option<usize>,
+    kernel: Option<&str>,
+    c: Option<f64>,
+    gamma: Option<f64>,
+    class_weights: Option<Vec<f32>>,
+    seed: u64,
+) -> PyResult<florast_ml::ClassicModel> {
+    let bad = |m: String| Err(PyValueError::new_err(m));
+    let foreign = |given: &[(&str, bool)]| {
+        let names: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
+        (!names.is_empty()).then(|| {
+            let names = names.join(", ");
+            PyValueError::new_err(format!("model=\"{model}\" no usa: {names}"))
+        })
+    };
+    match model {
+        florast_ml::RANDOM_FOREST => {
+            let given = [
+                ("kernel", kernel.is_some()),
+                ("c", c.is_some()),
+                ("gamma", gamma.is_some()),
+            ];
+            if let Some(e) = foreign(&given) {
+                return Err(e);
+            }
+            Ok(florast_ml::ClassicModel::Forest(
+                florast_ml::ForestOptions {
+                    trees: trees.unwrap_or(100),
+                    max_depth,
+                    min_leaf: min_leaf.unwrap_or(1),
+                    class_weights,
+                    seed,
+                },
+            ))
+        }
+        florast_ml::SVM => {
+            let given = [
+                ("trees", trees.is_some()),
+                ("max_depth", max_depth.is_some()),
+                ("min_leaf", min_leaf.is_some()),
+            ];
+            if let Some(e) = foreign(&given) {
+                return Err(e);
+            }
+            let rbf = match kernel.unwrap_or("rbf") {
+                "rbf" => true,
+                "linear" if gamma.is_some() => {
+                    return bad("kernel=\"linear\" no usa `gamma`".into());
+                }
+                "linear" => false,
+                k => return bad(format!("kernel='{k}': use \"rbf\" o \"linear\"")),
+            };
+            Ok(florast_ml::ClassicModel::Svm(florast_ml::SvmOptions {
+                rbf,
+                c: c.unwrap_or(1.0),
+                gamma,
+                tolerance: 1e-3,
+                class_weights,
+            }))
+        }
+        m => bad(format!(
+            "modelo desconocido '{m}': use \"random_forest\" o \"svm\""
+        )),
+    }
+}
+
+/// Entrena un clasificador de píxeles con sus propias
 /// imágenes y polígonos GeoJSON, y lo guarda en `output` (`.safetensors`),
 /// listo para `segment`. Vuelve de inmediato con un `TrainJob`.
 ///
@@ -1806,16 +1879,23 @@ impl PixelIndex {
 /// verde con las bandas 1, 2 y 3 en rojo, verde y azul) y con la media y la
 /// desviación en un cuadrado de cada radio de `texture_radius`.
 ///
+/// `model="random_forest"` usa `trees` (100), `max_depth` y `min_leaf` (1).
+/// `model="svm"` usa `kernel` (`"rbf"` o `"linear"`), `c` (1) y `gamma` (1 /
+/// número de variables); sus probabilidades se ajustan con la validación, así
+/// que `val_fraction` vale 0.2 si no se indica (0 en el bosque).
+/// `samples_per_class` es 5000, o 2000 con RBF, cuyo costo crece con el
+/// cuadrado.
+///
 /// `result()` trae `classes`, `samples` (píxeles usados y disponibles de cada
-/// clase), `importance` de cada variable, `val` y `test` (métricas por
+/// clase), `importance` de cada variable (vacía en la SVM), `val` y `test` (métricas por
 /// clase en todos los píxeles etiquetados), `block` y `warnings`.
 /// `progress()["fraction"]` es el avance de la etapa en curso.
 #[pyfunction]
 #[pyo3(signature = (
     images, output, *, model="random_forest", class_property=None, unlabeled="ignore",
-    indices=None, texture_radius=None, samples_per_class=5000, class_weights=None,
-    trees=100, max_depth=None, min_leaf=1, block=None, val_fraction=0.0, test_fraction=0.2,
-    seed=0, engine=None
+    indices=None, texture_radius=None, samples_per_class=None, class_weights=None,
+    trees=None, max_depth=None, min_leaf=None, kernel=None, c=None, gamma=None, block=None,
+    val_fraction=None, test_fraction=0.2, seed=0, engine=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn train_classifier(
@@ -1827,23 +1907,36 @@ fn train_classifier(
     unlabeled: &str,
     indices: Option<Vec<PixelIndex>>,
     texture_radius: Option<Vec<usize>>,
-    samples_per_class: usize,
+    samples_per_class: Option<usize>,
     class_weights: Option<Vec<f32>>,
-    trees: usize,
+    trees: Option<usize>,
     max_depth: Option<usize>,
-    min_leaf: usize,
+    min_leaf: Option<usize>,
+    kernel: Option<&str>,
+    c: Option<f64>,
+    gamma: Option<f64>,
     block: Option<usize>,
-    val_fraction: f64,
+    val_fraction: Option<f64>,
     test_fraction: f64,
     seed: u64,
     engine: Option<&Bound<'_, Engine>>,
 ) -> PyResult<TrainJob> {
     guard(|| {
-        if model != florast_ml::RANDOM_FOREST {
-            return Err(PyValueError::new_err(format!(
-                "modelo desconocido '{model}': use \"random_forest\""
-            )));
-        }
+        let model = classic_model(
+            model,
+            trees,
+            max_depth,
+            min_leaf,
+            kernel,
+            c,
+            gamma,
+            class_weights,
+            seed,
+        )?;
+        let (samples, val) = match &model {
+            florast_ml::ClassicModel::Forest(_) => (5000, 0.0),
+            florast_ml::ClassicModel::Svm(s) => (if s.rbf { 2000 } else { 5000 }, 0.2),
+        };
         let unlabeled = match unlabeled {
             "ignore" => florast_ml::Unlabeled::Ignore,
             "background" => florast_ml::Unlabeled::Background,
@@ -1858,13 +1951,8 @@ fn train_classifier(
             .map(TrainImage::parse)
             .collect::<PyResult<Vec<_>>>()?;
         let opts = florast_ml::ClassifierOptions {
-            forest: florast_ml::ForestOptions {
-                trees,
-                max_depth,
-                min_leaf,
-                class_weights,
-                seed,
-            },
+            model,
+            seed,
             class_property,
             unlabeled,
             extra: indices
@@ -1873,9 +1961,9 @@ fn train_classifier(
                 .map(PixelIndex::parse)
                 .collect::<PyResult<Vec<_>>>()?,
             radii: texture_radius.unwrap_or_default(),
-            samples_per_class,
+            samples_per_class: samples_per_class.unwrap_or(samples),
             block,
-            val_fraction,
+            val_fraction: val_fraction.unwrap_or(val),
             test_fraction,
         };
         let engine = match engine {

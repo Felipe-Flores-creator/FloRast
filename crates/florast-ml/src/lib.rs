@@ -44,6 +44,7 @@
 //! - [`sample_pixels`]: muestra de píxeles etiquetados, repartida entre
 //!   polígonos, con memoria fija y sin fuga entre divisiones.
 //! - [`Forest`]: Random Forest; [`PixelClassification`] lo aplica por bloques.
+//! - [`Svm`]: máquina de vectores de soporte, lineal o RBF.
 //! - `fit_classifier` (feature `classic`): de rásteres y GeoJSON a un modelo.
 //! - `images` (feature `classic`): abrir imágenes y etiquetas.
 
@@ -73,6 +74,7 @@ pub mod modelfile;
 pub mod sampling;
 pub mod segment;
 pub mod split;
+pub mod svm;
 #[cfg(feature = "nn")]
 pub mod model;
 #[cfg(feature = "nn")]
@@ -102,8 +104,8 @@ pub use fit::{Arch, FitOptions, FitProgress, FitReport, fit_segmenter};
 pub use classify::{PixelClassification, PixelModel};
 #[cfg(feature = "classic")]
 pub use fit_classifier::{
-    ClassifierOptions, ClassifierReport, FitResources, RANDOM_FOREST, fit_classifier, load_forest,
-    save_forest,
+    ClassicModel, ClassifierOptions, ClassifierReport, FitResources, RANDOM_FOREST, SVM, fit_classifier, load_classic, load_forest, load_svm,
+    save_forest, save_svm,
 };
 pub use forest::{Forest, ForestOptions};
 pub use features::{Feature, FeatureSet, Missing};
@@ -127,6 +129,7 @@ pub use sampling::{
     PixelData, PixelImage, PixelSplit, SampleOptions, SampleSet, Unlabeled, sample_pixels,
 };
 pub use segment::{NODATA_CLASS, SegmentOptions, SegmentOutput, Segmentation, Segmenter};
+pub use svm::{Kernel, Svm, SvmOptions};
 pub use split::{SpatialSplit, Split};
 #[cfg(feature = "nn")]
 pub use train::{

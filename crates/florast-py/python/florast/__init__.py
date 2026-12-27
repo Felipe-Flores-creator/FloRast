@@ -59,7 +59,7 @@ Segmentación con un modelo propio (U-Net entrenada con FloRast o con PyTorch)::
     print(florast.model_info("copas.safetensors"))
     job = florast.segment("orto.tif", "copas.safetensors", "copas_clases.tif")
 
-O clasificar píxel a píxel con Random Forest, con unas pocas muestras de cada clase::
+O clasificar píxel a píxel con Random Forest (o ``model="svm"``), con unas pocas muestras de cada clase::
 
     t = florast.train_classifier([("s2.tif", "muestras.geojson")], "suelo.safetensors",
                                  class_property="clase", indices=[(4, 3)])
